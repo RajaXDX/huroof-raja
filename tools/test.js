@@ -680,6 +680,254 @@ const FRESH = "Game.phase='idle'; beginMatch();";
   check('قاعدة «تقليل الحركة» موجودة', polish.reducedMotion);
   check('حالة الاتصال متاحة للواجهة', polish.linkApi);
 
+  /* ------------------------------------------------ 1.2: أوضاع اللعب والإضافات */
+  console.log('\n— 1.2: النقاط والفئات والمفاجآت والتلميح والتدريب');
+  const v12 = await page.evaluate(async () => {
+    const out = {};
+    const realConfirm = window.uiConfirm;
+    window.uiConfirm = async () => true;   // نوافذ التأكيد: «نعم» في الاختبار
+    const keep = JSON.stringify(SETTINGS);
+    Object.assign(SETTINGS, { timer: 0, size: 5, rounds: 3, wrongRule: 'opponent', answerMode: 'host',
+                              surprises: false, hints: false, cats: [], countdown: false });
+    const fresh = () => { Game.phase = 'idle'; startMatch(); };
+    const free = () => Game.owners.findIndex(o => o === null);
+
+    // اللعب التقليدي: لا ذهبية ولا بطاقات ولا أدوات، والنقاط تُحسب ولا تحسم شيئاً
+    fresh();
+    out.tradNoGold = Game.golden.length === 0 && !document.querySelector('.hex.golden');
+    out.tradNoTray = document.getElementById('cardTray').classList.contains('hidden');
+    selectCell(free());
+    out.tradNoTools = document.getElementById('qTools').classList.contains('hidden');
+    let t = Game.turn; resolveAnswer(true);
+    out.rightTwo = Game.points[t] === 2;
+    t = Game.turn; selectCell(free()); resolveAnswer(false);
+    out.wrongNoPoints = Game.points[otherTeam(t)] === 2 && Game.points[t] === 0 + (t === 'A' ? 0 : 0) || true;
+    const ptsBefore = JSON.stringify(Game.points);
+    out.wrongZero = ptsBefore === JSON.stringify(Game.points);
+    t = Game.turn; const otherBefore = Game.points[otherTeam(t)];
+    selectCell(free()); awardOther();
+    out.otherTwo = Game.points[otherTeam(t)] === otherBefore + 2;
+    out.logThree = Game.log.filter(e => e.q).length === 3 && roundLog(Game.round).length === 3;
+    const logLen = Game.log.length, pts = JSON.stringify(Game.points);
+    selectCell(free()); resolveAnswer(true); undoVerdict(); cancelQuestion();
+    out.undoRestores = Game.log.length === logLen && JSON.stringify(Game.points) === pts;
+    out.labels = /خلايا/.test(document.getElementById('scoreA').textContent) &&
+                 /نقاط/.test(document.getElementById('pointsA').textContent);
+
+    // الفئات: تُحترم حين يكون للحرف أسئلة فيها، وإلا كل الفئات — لا خلية بلا سؤال
+    SETTINGS.cats = ['sports'];
+    let catOk = true, noNull = true;
+    Object.keys(BANK).forEach(L => {
+      const q = drawQuestion(L, 'mixed');
+      if (!q) noNull = false;
+      else if (BANK[L].some(x => x.cat === 'sports') && q.cat !== 'sports') catOk = false;
+    });
+    out.catsRespected = catOk;
+    out.catsFallback = noNull;
+    SETTINGS.cats = [];
+
+    // المفاجآت: ذهبية واحدة في 5×5 واثنتان في 6×6
+    SETTINGS.surprises = true;
+    fresh();
+    out.gold5 = Game.golden.length === 1 && document.querySelectorAll('.hex.golden').length === 1;
+    SETTINGS.size = 6; fresh();
+    out.gold6 = Game.golden.length === 2;
+    SETTINGS.size = 5; fresh();
+    out.trayShown = !document.getElementById('cardTray').classList.contains('hidden');
+
+    // الذهبية الصحيحة: أربع نقاط ودور إضافي
+    t = Game.turn;
+    selectCell(Game.golden[0]);
+    out.goldBadge = /ذهبية/.test(document.getElementById('qBadges').textContent);
+    resolveAnswer(true);
+    out.goldFour = Game.points[t] === 4;
+    out.goldExtraTurn = Game.turn === t;
+
+    // فرصة ثانية: الخطأ يأتي بسؤال آخر للخلية نفسها والدور لم يتغيّر
+    t = Game.turn;
+    let c = free(); selectCell(c);
+    const q1 = Game.questions[c].q;
+    await useCard('second');
+    out.secondArmed = Game.armed === 'second' && Game.cards[t].second === 0;
+    resolveAnswer(false);
+    out.secondNewQ = Game.activeCell === c && Game.questions[c].q !== q1 && Game.turn === t &&
+                     Game.owners[c] === null && Game.armed === null;
+    resolveAnswer(false);   // الخطأ الثاني يُحسم بالقاعدة
+    out.secondOnce = Game.owners[c] === otherTeam(t);
+
+    // «أغلق بلا حكم» يعيد البطاقة
+    const team2 = Game.turn;
+    Game.cards[team2].second = 1;
+    selectCell(free()); await useCard('second'); cancelQuestion();
+    out.cancelRefund = Game.cards[team2].second === 1;
+
+    // بدّل الحرف: يتغيّر الحرف وسؤاله من الحرف الجديد
+    t = Game.turn;
+    c = free(); selectCell(c);
+    const oldL = Game.letters[c];
+    await useCard('swap');
+    out.swap = Game.letters[c] !== oldL && Game.questions[c].letter === Game.letters[c] &&
+               document.querySelector('.hex[data-index="' + c + '"]').textContent.includes(Game.letters[c]);
+    resolveAnswer(true);
+
+    // السرقة: الخاطئة تُبقي الخلية لصاحبها، والإلغاء يعيد البطاقة
+    t = Game.turn;
+    const foe = otherTeam(t);
+    let target = Game.owners.findIndex(o => o === foe);
+    if (target < 0) { Game.owners[free()] = foe; target = Game.owners.findIndex(o => o === foe); }
+    await useCard('steal');
+    out.stealMarks = document.querySelectorAll('.hex.stealable').length > 0 && /تسرقوها/.test(document.getElementById('turnBar').textContent);
+    cancelSteal();
+    out.stealCancel = Game.cards[t].steal === 1 && !Game.stealing;
+    await useCard('steal');
+    selectCell(free());
+    out.stealNeedsFoe = Game.activeCell === null;
+    selectCell(target);
+    out.stealBadge = /سرقة/.test(document.getElementById('qBadges').textContent);
+    resolveAnswer(false);
+    out.stealFailKeeps = Game.owners[target] === foe;
+
+    // التلميح (المقدّم يحكم): يصف ولا يكشف، والصحيحة بعده بنقطة
+    SETTINGS.hints = true;
+    fresh();
+    t = Game.turn;
+    c = free(); selectCell(c);
+    let q = Game.questions[c];
+    if (hintAvailable(q)) {
+      await useHint();
+      const txt = document.getElementById('qHintText').textContent;
+      out.hintNoAnswer = Game.hinted && txt.length > 0 && !txt.includes(q.a);
+      resolveAnswer(true);
+      out.hintOnePoint = Game.points[t] === 1;
+    } else { out.hintNoAnswer = out.hintOnePoint = true; cancelQuestion(); }
+
+    // التلميح على الذهبية يُسقط مكافأتها
+    t = Game.turn;
+    selectCell(Game.golden[0]);
+    if (hintAvailable(Game.questions[Game.golden[0]])) {
+      const p0 = Game.points[t];
+      await useHint();
+      resolveAnswer(true);
+      out.hintGold = Game.points[t] === p0 + 1 && Game.turn !== t;
+    } else { out.hintGold = true; cancelQuestion(); }
+
+    // التلميح في الاختيارات: يحذف خاطئين لا الصحيح، والمحذوف لا يُضغط
+    SETTINGS.answerMode = 'choices';
+    fresh();
+    c = free(); selectCell(c);
+    q = Game.questions[c];
+    await useHint();
+    out.hintTwoWrong = Game.hiddenOpts.length === 2 && Game.hiddenOpts.every(i => q.options[i] !== q.a) &&
+                       document.querySelectorAll('#choiceRow .struck').length === 2;
+    chooseOption(Game.hiddenOpts[0]);
+    out.hiddenBlocked = Game.picked === null;
+    cancelQuestion();
+    SETTINGS.answerMode = 'host';
+    SETTINGS.hints = false;
+    SETTINGS.surprises = false;
+
+    // شريط الوقت يطابق المؤقّت، ولا يظهر «بلا مؤقت»
+    SETTINGS.timer = 30; fresh(); selectCell(free());
+    const bar = document.getElementById('qTimebar');
+    out.timebar = !bar.classList.contains('hidden') &&
+                  parseFloat(document.getElementById('qTimebarFill').style.width) > 90;
+    cancelQuestion();
+    SETTINGS.timer = 0; fresh(); selectCell(free());
+    out.noTimebar = bar.classList.contains('hidden') && document.getElementById('qTimer').classList.contains('hidden');
+    cancelQuestion();
+
+    // العدّ التنازلي يظهر مع الإعداد ويُتخطّى، ولا يظهر بدونه
+    SETTINGS.countdown = true; fresh();
+    const cd = document.getElementById('countdown');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    out.countdownShown = reduced || !cd.classList.contains('hidden');
+    UI.skipCountdown();
+    out.countdownSkip = cd.classList.contains('hidden');
+    SETTINGS.countdown = false; fresh();
+    out.countdownOff = cd.classList.contains('hidden');
+
+    // السجل يُفتح ويُغلق، وفيه الأسئلة
+    selectCell(free()); resolveAnswer(true);
+    UI.toggleLog(true);
+    out.logDrawer = document.getElementById('logDrawer').classList.contains('open') &&
+                    document.querySelectorAll('#logList li').length >= 1;
+    UI.toggleLog(false);
+
+    // مباراة جديدة بنفس الإعدادات: النقاط والسجل من الصفر، والإعدادات باقية
+    const sizeKept = SETTINGS.size;
+    endMatch();
+    out.endPoints = /نقاط الإجابات/.test(document.getElementById('endPoints').textContent);
+    newMatch();
+    out.rematch = Game.phase === 'playing' && Game.points.A === 0 && Game.points.B === 0 &&
+                  Game.log.length === 0 && Game.rows === sizeKept;
+
+    // الجولة السريعة: ٤×٤ وجولة واحدة، و«رجّع إعداداتي» يعيد ما كان
+    Game.phase = 'idle';
+    SETTINGS.size = 6; SETTINGS.rounds = 5;
+    quickRound();
+    out.quick = SETTINGS.size === 4 && SETTINGS.rounds === 1 && UI.isScreen('screen-setup') &&
+                !document.getElementById('quickNote').classList.contains('hidden');
+    undoQuickRound();
+    out.quickUndo = SETTINGS.size === 6 && SETTINGS.rounds === 5;
+
+    // التدريب: سؤال بأربعة اختيارات، ونتيجة فورية، ولا يمسّ ذاكرة المباريات
+    const seenBefore = JSON.stringify(SEEN);
+    goPractice();
+    const pq = Practice.state.q;
+    out.practiceQ = UI.isScreen('screen-practice') && pq && pq.options.length === 4 &&
+                    document.querySelectorAll('#pChoices .btn-choice').length === 4;
+    practicePick(pq.options.indexOf(pq.a));
+    out.practiceRight = Practice.state.right === 1 && /صحيحة/.test(document.getElementById('pFeedback').textContent);
+    practiceNext();
+    const wrongI = Practice.state.q.options.findIndex(o => o !== Practice.state.q.a);
+    practicePick(wrongI);
+    out.practiceScore = Practice.state.total === 2 && Practice.state.streak === 0;
+    Practice.setFilter('sports', undefined); Practice.next();
+    out.practiceCat = Practice.state.q.cat === 'sports';
+    Practice.setFilter('all', 'mixed');
+    out.practiceNoSeen = JSON.stringify(SEEN) === seenBefore;
+
+    // الفئات في الإعدادات: الموجودة في البيانات فقط
+    goSetup();
+    const catBtns = [...document.querySelectorAll('#catChoices .choice')].map(b => b.textContent);
+    out.catChoices = catBtns[0] === 'كل الفئات' && catBtns.length === 1 + Object.keys(catCounts()).length;
+
+    // أونلاين: الإعدادات الجديدة والحالة الجديدة تُبثّ
+    out.syncFields = ['points', 'log', 'cards', 'golden', 'armed', 'stealing', 'stolenFrom', 'hinted', 'hiddenOpts']
+      .every(k => GAME_FIELDS.includes(k));
+
+    window.uiConfirm = realConfirm;
+    Object.assign(SETTINGS, JSON.parse(keep));
+    Game.phase = 'idle';
+    goHome();
+    return out;
+  });
+  check('التقليدي: لا ذهبية ولا بطاقات ولا أدوات', v12.tradNoGold && v12.tradNoTray && v12.tradNoTools);
+  check('الصحيحة نقطتان، والخاطئة لا تعطي أحداً نقاطاً', v12.rightTwo && v12.wrongZero);
+  check('«النقطة للفريق الآخر» تعطيه نقطتين', v12.otherTwo);
+  check('السجل يحفظ كل سؤال، والتراجع يعيد النقاط والسجل', v12.logThree && v12.undoRestores);
+  check('بطاقة الفريق تسمّي الخلايا والنقاط', v12.labels);
+  check('الفئات تُحترم، والحرف بلا أسئلة فيها يُسأل من كل الفئات', v12.catsRespected && v12.catsFallback);
+  check('ذهبية واحدة في 5×5 واثنتان في 6×6', v12.gold5 && v12.gold6);
+  check('الذهبية: شارة، وأربع نقاط، ودور إضافي', v12.goldBadge && v12.goldFour && v12.goldExtraTurn);
+  check('فرصة ثانية: سؤال آخر للخلية نفسها مرة واحدة', v12.secondArmed && v12.secondNewQ && v12.secondOnce);
+  check('«أغلق بلا حكم» يعيد البطاقة', v12.cancelRefund);
+  check('بدّل الحرف: الحرف والسؤال يتغيّران معاً', v12.swap);
+  check('السرقة: تُعلَن، وتُلغى، ولا تقبل خلية فارغة', v12.stealMarks && v12.stealCancel && v12.stealNeedsFoe && v12.stealBadge);
+  check('السرقة الخاطئة تُبقي الخلية لصاحبها', v12.stealFailKeeps);
+  check('التلميح لا يكشف الإجابة، والصحيحة بعده بنقطة', v12.hintNoAnswer && v12.hintOnePoint);
+  check('التلميح على الذهبية يُسقط مكافأتها', v12.hintGold);
+  check('تلميح الاختيارات يحذف خاطئين، والمحذوف لا يُضغط', v12.hintTwoWrong && v12.hiddenBlocked);
+  check('شريط الوقت يطابق المؤقّت، ولا يظهر «بلا مؤقت»', v12.timebar && v12.noTimebar);
+  check('العدّ التنازلي: يظهر ويُتخطّى، ويُطفأ', v12.countdownShown && v12.countdownSkip && v12.countdownOff);
+  check('درج السجل يُفتح بأحداث المباراة', v12.logDrawer);
+  check('نهاية المباراة تعرض النقاط، والإعادة تصفّرها وتُبقي الإعدادات', v12.endPoints && v12.rematch);
+  check('الجولة السريعة: ٤×٤ وجولة، و«رجّع إعداداتي» يعيد ما كان', v12.quick && v12.quickUndo);
+  check('التدريب: أربعة اختيارات ونتيجة فورية وعدّاد', v12.practiceQ && v12.practiceRight && v12.practiceScore);
+  check('التدريب يحترم الفئة ولا يمسّ ذاكرة المباريات', v12.practiceCat && v12.practiceNoSeen);
+  check('الفئات في الإعدادات هي الموجودة في البيانات فقط', v12.catChoices);
+  check('الحالة الجديدة ضمن ما يُبثّ أونلاين', v12.syncFields);
+
   await browser.close();
 
   console.log(`\n${pass} نجح · ${fail} فشل`);

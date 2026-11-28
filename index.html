@@ -22,8 +22,8 @@
   <meta name="mobile-web-app-capable" content="yes">
 
   <!-- الخطوط محزومة محلياً لا من Google — اللعبة يجب أن تعمل بلا إنترنت -->
-  <link rel="stylesheet" href="css/fonts.css?v=18">
-  <link rel="stylesheet" href="css/style.css?v=18">
+  <link rel="stylesheet" href="css/fonts.css?v=19">
+  <link rel="stylesheet" href="css/style.css?v=19">
 </head>
 <body>
 
@@ -68,6 +68,18 @@
       <button class="btn btn-primary btn-big" onclick="goSetup()">على جهاز واحد</button>
       <button class="btn btn-primary btn-big" onclick="goOnline()">أونلاين</button>
       <button class="btn btn-ghost btn-big" onclick="goHowTo()">كيف نلعب؟</button>
+    </div>
+
+    <!-- وضعان إضافيان، لكلٍّ سطر يشرحه -->
+    <div class="mode-grid">
+      <button class="mode-card" onclick="quickRound()">
+        <b>⚡ جولة سريعة</b>
+        <span>لوحة صغيرة وجولة واحدة — دقائق وتنتهي</span>
+      </button>
+      <button class="mode-card" onclick="goPractice()">
+        <b>🎯 تدريب فردي</b>
+        <span>سؤال بعد سؤال بلا خصم، وتعرف الصحيح فوراً</span>
+      </button>
     </div>
 
     <div class="resume-box hidden" id="localResumeBox">
@@ -115,7 +127,7 @@
 <div class="screen" id="screen-howto">
   <div class="wrap">
     <h2 class="page-title">كيف نلعب</h2>
-    <p class="page-sub">سبع قواعد تكفي لتبدأ</p>
+    <p class="page-sub">سبع قواعد تكفي لتبدأ، واثنتان للإضافات الاختيارية</p>
 
     <div class="rules">
       <div class="rule">
@@ -183,6 +195,27 @@
              <kbd>3</kbd> النقطة للفريق الآخر. وفي وضع الاختيارات:
              <kbd>1</kbd>–<kbd>4</kbd> تختار الإجابة و<kbd>0</kbd> «لا نعرف».
              و<kbd>Ctrl</kbd>+<kbd>Z</kbd> يتراجع عن آخر حكم.</p>
+        </div>
+      </div>
+      <div class="rule">
+        <span class="rule-num">٨</span>
+        <div>
+          <b>الخلايا والنقاط والجولات</b>
+          <p>ثلاثة أشياء منفصلة: <b>الخلايا</b> ما يملكه الفريق على اللوحة الآن،
+             و<b>النقاط</b> حصيلة إجاباته الصحيحة (نقطتان لكل إجابة)، و<b>الجولات</b>
+             ما فاز به. <b>الفائز بالمباراة من يفوز بأكثر الجولات</b> — النقاط
+             للتباهي والسجل، لا تحسم شيئاً.</p>
+        </div>
+      </div>
+      <div class="rule">
+        <span class="rule-num">٩</span>
+        <div>
+          <b>إضافات اختيارية (من الإعدادات)</b>
+          <p><b>المفاجآت:</b> لكل فريق ثلاث بطاقات، كلٌّ مرة في المباراة —
+             🃏 فرصة ثانية، و🔀 بدّل الحرف، و🎯 سرقة خلية من الخصم. وفي كل جولة
+             ★ خلية ذهبية: إجابتها الصحيحة بأربع نقاط ودور إضافي.
+             <b>التلميح:</b> يحذف خيارين خاطئين، أو يصف شكل الإجابة، والإجابة
+             بعده بنقطة واحدة. وكلها تُطفأ فيعود اللعب التقليدي كما هو.</p>
         </div>
       </div>
     </div>
@@ -287,6 +320,11 @@
     <h2 class="page-title">إعدادات المباراة</h2>
     <p class="page-sub">اختر الشكل والفريقين وقواعد اللعب</p>
 
+    <div class="quick-note hidden" id="quickNote" role="status">
+      <span>⚡ <b>جولة سريعة:</b> لوحة ٤×٤ وجولة واحدة. عدّل ما تشاء ثم «ابدأ المباراة».</span>
+      <button class="btn btn-ghost btn-tiny" onclick="undoQuickRound()">رجّع إعداداتي</button>
+    </div>
+
     <div class="card">
       <div class="card-title">لون الواجهة</div>
       <div class="theme-grid" id="themeGrid"></div>
@@ -352,6 +390,12 @@
     </div>
 
     <div class="opt-row">
+      <div class="opt-head">فئات الأسئلة</div>
+      <div class="opt-desc">اختر فئة أو أكثر، أو «كل الفئات». الحرف الذي ليس له سؤال في فئاتكم يُسأل من كل الفئات.</div>
+      <div class="choices choices-sm" id="catChoices"></div>
+    </div>
+
+    <div class="opt-row">
       <div class="opt-head">عند الإجابة الخاطئة</div>
       <div class="opt-desc">مصير الخلية بعد الخطأ</div>
       <div class="choices" id="wrongChoices"></div>
@@ -365,12 +409,42 @@
       <div class="switch" id="swapToggle"><span></span></div>
     </div>
 
+    <div class="opt-group-title">إضافات اختيارية — تُطفأ فيعود اللعب التقليدي كما هو</div>
+
+    <div class="toggle-row" onclick="toggleSetting('surprises')">
+      <div>
+        <div class="opt-head">المفاجآت والخلية الذهبية</div>
+        <div class="opt-desc" style="margin-bottom:0">لكل فريق ثلاث بطاقات (فرصة ثانية، بدّل الحرف، سرقة) مرة في المباراة، و★ خلية ذهبية كل جولة بأربع نقاط ودور إضافي</div>
+      </div>
+      <div class="switch" id="surprisesToggle"><span></span></div>
+    </div>
+
+    <div class="toggle-row" onclick="toggleSetting('hints')">
+      <div>
+        <div class="opt-head">التلميح</div>
+        <div class="opt-desc" style="margin-bottom:0">يحذف خيارين خاطئين أو يصف شكل الإجابة. الإجابة بعده بنقطة بدل نقطتين</div>
+      </div>
+      <div class="switch" id="hintsToggle"><span></span></div>
+    </div>
+
+    <div class="toggle-row" onclick="toggleSetting('countdown')">
+      <div>
+        <div class="opt-head">عدّ تنازلي قبل كل جولة</div>
+        <div class="opt-desc" style="margin-bottom:0">٣، ٢، ١ قبل أن تبدأ الجولة — تتخطّاه بلمسة</div>
+      </div>
+      <div class="switch" id="countdownToggle"><span></span></div>
+    </div>
+
     <div class="toggle-row" onclick="toggleSound()">
       <div>
         <div class="opt-head">المؤثرات الصوتية</div>
-        <div class="opt-desc" style="margin-bottom:0">نغمات عند الاختيار والفوز</div>
+        <div class="opt-desc" style="margin-bottom:0">نغمات خفيفة عند الاختيار والإجابة وتبديل الدور والفوز — كل ما تقوله يظهر على الشاشة أيضاً</div>
       </div>
       <div class="switch" id="soundToggle"><span></span></div>
+    </div>
+    <div class="opt-row" id="volumeRow">
+      <div class="opt-head">شدّة الصوت</div>
+      <div class="choices choices-sm" id="volumeChoices"></div>
     </div>
 
     <!-- شريط ثابت أسفل الشاشة: كان زر البدء في قاع صفحة طولها 3.4 شاشة جوال -->
@@ -390,6 +464,7 @@
         <div class="team-name" id="nameA">الفريق الأول</div>
         <div class="team-meta">
           <span class="team-score" id="scoreA">0</span>
+          <span class="team-points" id="pointsA">0</span>
           <span class="team-dir" id="dirA">↕ عمودي</span>
           <span class="team-wins" id="winsA">🏆 0</span>
         </div>
@@ -397,13 +472,17 @@
 
       <div class="round-box">
         <div class="round-label" id="roundLabel">الجولة ١</div>
-        <button class="btn btn-ghost btn-tiny quit-btn" onclick="quitMatch()">إنهاء</button>
+        <span class="round-btns">
+          <button class="btn btn-ghost btn-tiny log-btn" onclick="UI.toggleLog()" aria-controls="logDrawer">السجل</button>
+          <button class="btn btn-ghost btn-tiny quit-btn" onclick="quitMatch()">إنهاء</button>
+        </span>
       </div>
 
       <div class="team-card team-card-b" id="teamCardB">
         <div class="team-name" id="nameB">الفريق الثاني</div>
         <div class="team-meta">
           <span class="team-score" id="scoreB">0</span>
+          <span class="team-points" id="pointsB">0</span>
           <span class="team-dir" id="dirB">↔ أفقي</span>
           <span class="team-wins" id="winsB">🏆 0</span>
         </div>
@@ -412,9 +491,14 @@
 
     <div class="turn-bar" id="turnBar" aria-live="polite">دور الفريق الأول — اختر خلية</div>
 
+    <!-- بطاقات صاحب الدور حين تكون المفاجآت مفعّلة. تبنيها ui.js -->
+    <div class="card-tray hidden" id="cardTray"></div>
+
     <div class="board-stage" id="boardStage">
       <!-- إعلان قصير فوق اللوحة: من أخذ الخلية، وتبدّل الاتجاهات -->
       <div class="game-banner" id="gameBanner" aria-hidden="true"></div>
+      <!-- عدّ بداية الجولة: لمسة عليه تتخطّاه -->
+      <button class="countdown hidden" id="countdown" onclick="UI.skipCountdown()" aria-label="تخطَّ العدّ"></button>
       <div class="board-frame">
         <div class="edge-v" id="edgeStart"></div>
         <div class="board-col" id="boardCol">
@@ -426,10 +510,49 @@
       </div>
     </div>
 
+    <!-- سجل المباراة: يُفتح من «السجل» أسفل الشاشة، واللوحة والدور ظاهران فوقه -->
+    <div class="log-drawer" id="logDrawer" aria-hidden="true">
+      <div class="log-head">
+        <b>سجل المباراة</b>
+        <button class="btn-text" onclick="UI.toggleLog(false)">إغلاق</button>
+      </div>
+      <ol class="log-list" id="logList"></ol>
+    </div>
+
     <div class="board-foot">
       <span id="footA">عمودي ↕ للفريق الأول</span>
       <span id="footB">أفقي ↔ للفريق الثاني</span>
       <span id="footFree">— خلية متاحة</span>
+    </div>
+  </div>
+</div>
+
+
+<!-- ============================ التدريب الفردي ============================ -->
+<div class="screen" id="screen-practice">
+  <div class="wrap">
+    <h2 class="page-title">تدريب فردي</h2>
+    <p class="page-sub">سؤال بعد سؤال، بلا لوحة ولا خصم. تختار من أربع وتعرف الصحيح فوراً.</p>
+
+    <div class="card practice-filters">
+      <div class="opt-head">الفئة</div>
+      <div class="choices choices-sm" id="practiceCats"></div>
+      <div class="opt-head">المستوى</div>
+      <div class="choices choices-sm" id="practiceLevels"></div>
+    </div>
+
+    <div class="card practice-card">
+      <div class="practice-top">
+        <div class="q-letter" id="pLetter">ب</div>
+        <div class="practice-score" id="pScore" aria-live="polite"></div>
+      </div>
+      <div class="q-text" id="pText"></div>
+      <div class="choice-row" id="pChoices"></div>
+      <div class="q-hint" id="pFeedback" aria-live="polite"></div>
+      <div class="nav">
+        <button class="btn btn-ghost" onclick="goHome()">رجوع</button>
+        <button class="btn btn-primary" id="pNext" onclick="practiceNext()">السؤال التالي</button>
+      </div>
     </div>
   </div>
 </div>
@@ -441,12 +564,18 @@
     <div class="end-icon" id="endIcon">🏆</div>
     <h2 class="end-title" id="endTitle">الفائز</h2>
     <div class="end-score" id="endScore"></div>
+    <div class="end-points" id="endPoints"></div>
     <button class="btn btn-ghost end-share" id="shareResultBtn" onclick="shareResult()">↗ شارك النتيجة</button>
+    <details class="end-log">
+      <summary>سجل المباراة كاملاً</summary>
+      <ol class="log-list" id="endLogList"></ol>
+    </details>
     <div class="nav">
-      <button class="btn btn-primary" onclick="newMatch()">مباراة جديدة</button>
-      <button class="btn btn-ghost" onclick="goSetup()">الإعدادات</button>
+      <button class="btn btn-primary" onclick="newMatch()">مباراة جديدة بنفس الإعدادات</button>
+      <button class="btn btn-ghost" onclick="goSetup()">إعداد مباراة جديدة</button>
       <button class="btn btn-ghost" onclick="goHome()">الرئيسية</button>
     </div>
+    <p class="end-note" id="endNote">«بنفس الإعدادات»: تُخلط الحروف والأسئلة من جديد، وتبدأ الجولات والنقاط من الصفر.</p>
   </div>
 </div>
 
@@ -462,14 +591,26 @@
       </div>
       <div class="q-timer hidden" id="qTimer"><span id="qTimerText">30</span></div>
     </div>
+    <!-- شريط الوقت مع الرقم — لا يظهر «بلا مؤقت» -->
+    <div class="q-timebar hidden" id="qTimebar" aria-hidden="true"><span id="qTimebarFill"></span></div>
+    <!-- ذهبية، سرقة، فرصة ثانية مفعّلة -->
+    <div class="q-badges" id="qBadges"></div>
 
     <div class="q-text" id="qText"></div>
     <div class="q-hint" id="qHint"></div>
+    <div class="q-hint-text hidden" id="qHintText" aria-live="polite"></div>
 
     <div class="q-answer hidden" id="qAnswer"></div>
 
     <!-- وضع الاختيارات: تُبنى أزراره في ui.js من `options` السؤال -->
     <div class="choice-row hidden" id="choiceRow"></div>
+
+    <!-- التلميح والبطاقات: تظهر حين تكون مفعّلة ومتاحة لصاحب الدور -->
+    <div class="q-tools hidden" id="qTools">
+      <button class="btn btn-tool" id="hintBtn" onclick="useHint()">💡 تلميح</button>
+      <button class="btn btn-tool" id="cardSecondBtn" onclick="useCard('second')">🃏 فرصة ثانية</button>
+      <button class="btn btn-tool" id="cardSwapBtn" onclick="useCard('swap')">🔀 بدّل الحرف</button>
+    </div>
 
     <button class="btn btn-primary btn-big" id="revealBtn" onclick="revealAnswer()">اعرض الإجابة</button>
 
@@ -516,6 +657,10 @@
     <h3 class="round-title" id="roundTitle"></h3>
     <p class="round-reason hidden" id="roundReason"></p>
     <div class="round-score" id="roundScore"></div>
+    <details class="round-summary" id="roundSummary">
+      <summary id="roundSummaryHead">أسئلة الجولة</summary>
+      <ol class="log-list" id="roundSummaryList"></ol>
+    </details>
     <p class="round-next-sides hidden" id="roundNextSides"></p>
     <button class="btn btn-primary btn-big" id="roundNextBtn"
             onclick="document.getElementById('roundOverlay').classList.remove('show'); nextRound();">
@@ -527,15 +672,16 @@
 </div>
 
 
-<script src="js/themes.js?v=18"></script>
-<script src="js/utils.js?v=18"></script>
-<script src="js/hive.js?v=18"></script>
-<script src="js/game.js?v=18"></script>
-<script src="js/ui.js?v=18"></script>
+<script src="js/themes.js?v=19"></script>
+<script src="js/utils.js?v=19"></script>
+<script src="js/hive.js?v=19"></script>
+<script src="js/game.js?v=19"></script>
+<script src="js/practice.js?v=19"></script>
+<script src="js/ui.js?v=19"></script>
 <!-- net قبل online: الأخير يسجّل مستمعيه على الأول لحظة التحميل -->
-<script src="js/net.js?v=18"></script>
-<script src="js/online.js?v=18"></script>
-<script src="js/setup.js?v=18"></script>
+<script src="js/net.js?v=19"></script>
+<script src="js/online.js?v=19"></script>
+<script src="js/setup.js?v=19"></script>
 
 <script>
 /* تسجيل عامل الخدمة — يخزّن اللعبة على الجهاز فتعمل بلا إنترنت.

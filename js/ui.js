@@ -110,11 +110,28 @@ const UI = (function () {
           selectCell(c.index);
         }
       });
+      // ★ الخلية الذهبية: نجمة ونقش، لا لون وحده
+      if (Game.golden && Game.golden.includes(c.index)) {
+        hex.classList.add('golden');
+        hex.appendChild(el('span', { class: 'gold-star', 'aria-hidden': 'true' }, '★'));
+      }
       board.appendChild(hex);
       paintCell(c.index);
     });
 
     drawEdges();
+    markStealable();
+  }
+
+  /* «سرقة» مفعّلة: خلايا الخصم تومض حتى يُختار منها، والفارغة تخفت */
+  function markStealable() {
+    const on = Game.stealing && Game.phase === 'playing';
+    const foe = otherTeam(Game.turn);
+    document.querySelectorAll('.hex').forEach(h => {
+      const i = Number(h.dataset.index);
+      h.classList.toggle('stealable', on && Game.owners[i] === foe);
+      h.classList.toggle('dimmed', on && Game.owners[i] !== foe);
+    });
   }
 
   /** نصّ الخلية لقارئ الشاشة */
@@ -122,7 +139,8 @@ const UI = (function () {
     const o = Game.owners[index];
     const state = o === 'A' || o === 'B' ? lam(teamName(o))
       : o === 'blocked' ? 'مقفلة' : 'متاحة';
-    return 'حرف ' + Game.letters[index] + '، ' + state;
+    const gold = Game.golden && Game.golden.includes(index) && o === null ? '، خلية ذهبية' : '';
+    return 'حرف ' + Game.letters[index] + '، ' + state + gold;
   }
 
   /* أشرطة ملوّنة تحيط اللوحة وتبيّن طرفي كل فريق.
@@ -190,12 +208,21 @@ const UI = (function () {
   function renderStatus() {
     const cA = teamColor('A'), cB = teamColor('B');
 
-    $('scoreA').textContent = Hive.countCells(Game.owners, 'A');
-    $('scoreB').textContent = Hive.countCells(Game.owners, 'B');
+    /* ثلاثة أرقام بثلاث تسميات: الخلايا الآن، والنقاط من الإجابات، والجولات.
+       كان رقم الخلايا وحده بلا اسم، فيُقرأ «نتيجة» ويختلط بالجولات. */
+    // الرقم كبير والتسمية صغيرة فوقه: «خلايا» و«نقاط»
+    const stat = (label, n) => '<small>' + label + '</small>' + n;
+    $('scoreA').innerHTML = stat('خلايا', Hive.countCells(Game.owners, 'A'));
+    $('scoreB').innerHTML = stat('خلايا', Hive.countCells(Game.owners, 'B'));
+    const pts = Game.points || { A: 0, B: 0 };
+    $('pointsA').innerHTML = stat('نقاط', pts.A);
+    $('pointsB').innerHTML = stat('نقاط', pts.B);
     $('nameA').textContent = SETTINGS.teamA.name;
     $('nameB').textContent = SETTINGS.teamB.name;
     $('winsA').textContent = '🏆 ' + Game.wins.A;
     $('winsB').textContent = '🏆 ' + Game.wins.B;
+    $('winsA').setAttribute('aria-label', 'جولات ' + Game.wins.A);
+    $('winsB').setAttribute('aria-label', 'جولات ' + Game.wins.B);
 
     $('teamCardA').style.setProperty('--team-color', cA);
     $('teamCardB').style.setProperty('--team-color', cB);
@@ -209,12 +236,66 @@ const UI = (function () {
     $('roundLabel').textContent = 'الجولة ' + Game.round + ' من ' + SETTINGS.rounds;
 
     const turnBar = $('turnBar');
-    turnBar.textContent = 'دور ' + teamName(Game.turn) + ' — اختر خلية';
+    turnBar.textContent = turnText();
     turnBar.style.background = teamColor(Game.turn);
+    // تبدّل الدور: الشريط يومض مرة فيلحظه من التفت عن الشاشة
+    /* ⚠️ `element.animate` لا إعادة الصنف مع `void offsetWidth`: الأخيرة تجبر
+       المتصفح على حساب تخطيط الصفحة كلها في كل حكم، وكانت كلفتها تكبر مع
+       طول الجلسة (من 3 إلى 14 مللي ثانية للحكم الواحد في الاختبار). */
+    if (lastTurn !== null && lastTurn !== Game.turn && Game.phase === 'playing' && turnBar.animate &&
+        !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      turnBar.animate([{ transform: 'scale(.97)', filter: 'brightness(1.35)' }, { transform: 'none', filter: 'none' }],
+                      { duration: 500, easing: 'ease' });
+    }
+    lastTurn = Game.turn;
+
+    renderCardTray();
+    markStealable();
+    renderLog();
 
     $('footA').textContent = dirText('A') + ' ' + lam(SETTINGS.teamA.name);
     $('footB').textContent = dirText('B') + ' ' + lam(SETTINGS.teamB.name);
     $('footFree').textContent = Game.owners.filter(o => o === null).length + ' خلية متاحة';
+  }
+
+  let lastTurn = null;
+
+  /** نصّ شريط الدور — مع «سرقة» مفعّلة يقول ما المطلوب بالضبط */
+  function turnText() {
+    const name = teamName(Game.turn);
+    if (Game.stealing) return '🎯 ' + name + ': اختاروا خلية للخصم لتسرقوها';
+    if (Online.active()) {
+      return Net.myTeam() === Game.turn ? 'دوركم — اختر خلية (' + name + ')' : 'دور ' + name + ' — انتظر';
+    }
+    return 'دور ' + name + ' — اختر خلية';
+  }
+
+  /* بطاقات صاحب الدور. «سرقة» وحدها تُستعمل من اللوحة؛ الاثنتان الأخريان
+     داخل نافذة السؤال. تظهر كلها هنا حتى يعرف الفريق ما بقي له. */
+  function renderCardTray() {
+    const tray = $('cardTray');
+    if (!tray) return;
+    const show = SETTINGS.surprises && Game.phase === 'playing' && Game.cards && Game.cards[Game.turn];
+    tray.classList.toggle('hidden', !show);
+    if (!show) return;
+    const left = Game.cards[Game.turn];
+    tray.innerHTML = '';
+    tray.appendChild(el('span', { class: 'tray-label', style: { color: teamColor(Game.turn) } },
+      escapeHtml('بطاقات ' + teamName(Game.turn) + ':')));
+    ['second', 'swap', 'steal'].forEach(k => {
+      const info = CARD_INFO[k];
+      const n = left[k] || 0;
+      if (k === 'steal') {
+        const b = el('button', { class: 'btn btn-tool' + (Game.stealing ? ' active' : ''), type: 'button' },
+          escapeHtml(Game.stealing ? '✖ ألغِ السرقة' : info.icon + ' ' + info.name + ' ×' + n));
+        b.disabled = Game.stealing ? !Online.canPick() : !canUseCard('steal');
+        b.onclick = () => Game.stealing ? cancelSteal() : useCard('steal');
+        tray.appendChild(b);
+      } else {
+        tray.appendChild(el('span', { class: 'tray-chip' + (n ? '' : ' used') },
+          escapeHtml(info.icon + ' ' + info.name + ' ×' + n)));
+      }
+    });
   }
 
   /* تبديل الاتجاهات بين الجولات كان صامتاً، فتظلّ العائلة الجديدة تطارد
@@ -231,7 +312,35 @@ const UI = (function () {
       const changed = axisSeen.axisA && Game.round > 1 && axisSeen.axisA !== Game.axis.A;
       axisSeen = { round: Game.round, axisA: Game.axis.A };
       if (changed) announceSides();
+      // عدّ تنازلي لجولة جديدة فعلاً — لا عند استئناف مباراة في منتصف جولتها
+      if (Game.phase === 'playing' && !Game.owners.some(o => o !== null)) countdown();
     }
+  }
+
+  /* ٣، ٢، ١ فوق اللوحة. لمسة تتخطّاه، ولا يظهر لمن أطفأه أو طلب من جهازه
+     تقليل الحركة. لا يوقف شيئاً في المنطق — يغطّي اللوحة لحظات فقط. */
+  let cdTimers = [];
+  function countdown() {
+    skipCountdown();
+    if (!SETTINGS.countdown) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = $('countdown');
+    if (!box) return;
+    const steps = ['الجولة ' + Game.round, '٣', '٢', '١', 'ابدأوا!'];
+    box.classList.remove('hidden');
+    steps.forEach((s, i) => {
+      cdTimers.push(setTimeout(() => {
+        box.textContent = s;
+        box.classList.remove('tick'); void box.offsetWidth; box.classList.add('tick');
+      }, i * 520));
+    });
+    cdTimers.push(setTimeout(skipCountdown, steps.length * 520));
+  }
+  function skipCountdown() {
+    cdTimers.forEach(clearTimeout);
+    cdTimers = [];
+    const box = $('countdown');
+    if (box) { box.classList.add('hidden'); box.textContent = ''; }
   }
 
   function announceSides() {
@@ -250,7 +359,9 @@ const UI = (function () {
     const b = $('gameBanner');
     b.textContent = text;
     b.style.setProperty('--banner', color || 'var(--accent)');
-    b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    // إعلان ظاهر أصلاً: يتبدّل نصّه ويطول بقاؤه، بلا إعادة حساب للتخطيط —
+    // كانت `void offsetWidth` هنا تتضخّم كلفتها مع كل حكم
+    b.classList.add('show');
     clearTimeout(bannerTimer);
     bannerTimer = setTimeout(() => b.classList.remove('show'), ms || 1500);
     announce(text);
@@ -265,11 +376,13 @@ const UI = (function () {
    * من أخذ الخلية ولماذا — للحاضرين حول التلفاز ولمن في الروم. كان الحكم
    * يحدث في ثوانٍ بلا أثر يُرى من بعيد.
    */
-  function flashVerdict(index, owner, answering) {
+  function flashVerdict(index, owner, answering, pts, bonusTurn) {
     const L = Game.letters[index];
     if (owner === 'A' || owner === 'B') {
       const right = owner === answering;
-      banner((right ? '✔ صح — ' : '✖ خطأ — ') + L + ' ' + lam(teamName(owner)), teamColor(owner));
+      // أثر الحكم كاملاً: من أخذ الخلية، وكم نقطة، ومن يلعب بعدها
+      const extra = (pts ? ' · +' + pts + ' نقطة' : '') + (bonusTurn ? ' · ★ دور إضافي' : '');
+      banner((right ? '✔ صح — ' : '✖ خطأ — ') + L + ' ' + lam(teamName(owner)) + extra, teamColor(owner), extra ? 2200 : 0);
     } else if (owner === 'blocked') {
       banner('✖ خطأ — ' + L + ' أُقفلت', 'var(--lock)');
     } else {
@@ -447,7 +560,62 @@ const UI = (function () {
     $('awardOtherMcBtn').disabled = false;
     qActions().forEach(b => { b.disabled = false; });
 
+    // الخلية المفتوحة تُميَّز على اللوحة خلف النافذة
+    document.querySelectorAll('.hex.selected').forEach(h => h.classList.remove('selected'));
+    const hex = document.querySelector('.hex[data-index="' + index + '"]');
+    if (hex) hex.classList.add('selected');
+
+    refreshQuestionTools();
     $('questionModal').classList.add('show');
+  }
+
+  /* شارات السؤال وأدواته: ذهبية، سرقة، فرصة ثانية، التلميح. تُعاد بعد كل
+     تغيّر (بطاقة، تلميح، بثّ) فلا تبقى شارة لا تنطبق. */
+  function refreshQuestionTools() {
+    const index = Game.activeCell;
+    if (index === null) return;
+    const q = Game.questions[index];
+
+    const badges = $('qBadges');
+    badges.innerHTML = '';
+    const badge = (cls, text) => badges.appendChild(el('span', { class: 'q-badge ' + cls }, escapeHtml(text)));
+    if (Game.golden.includes(index) && !Game.stolenFrom) {
+      badge('gold', Game.hinted ? '★ خلية ذهبية — سقطت مكافأتها بالتلميح' : '★ خلية ذهبية: ٤ نقاط ودور إضافي');
+    }
+    if (Game.stolenFrom) badge('steal', '🎯 سرقة من «' + teamName(Game.stolenFrom) + '» — الخاطئة تُبقيها له');
+    if (Game.armed === 'second') badge('second', '🃏 فرصة ثانية مفعّلة');
+
+    // التلميح: نصّ في «المقدّم يحكم»، وخياران مشطوبان في الاختيارات
+    const ht = $('qHintText');
+    const textHint = Game.hinted && SETTINGS.answerMode !== 'choices' && q;
+    ht.classList.toggle('hidden', !textHint);
+    if (textHint) ht.textContent = hintText(q);
+    [...$('choiceRow').children].forEach((b, i) => {
+      const gone = Game.hiddenOpts.includes(i);
+      b.classList.toggle('struck', gone);
+      if (gone) b.disabled = true;
+    });
+
+    // الأزرار: تظهر حين تكون الإضافة مفعّلة، وتُعطَّل حين لا تنطبق الآن
+    const hintOn = SETTINGS.hints && hintAvailable(q);
+    const cardsOn = SETTINGS.surprises && Game.cards && Game.cards[Game.turn];
+    $('hintBtn').classList.toggle('hidden', !hintOn);
+    $('hintBtn').disabled = !canHint();
+    $('hintBtn').textContent = Game.hinted ? '💡 استُعمل التلميح' : '💡 تلميح (الإجابة بنقطة)';
+    ['second', 'swap'].forEach(k => {
+      const b = $(k === 'second' ? 'cardSecondBtn' : 'cardSwapBtn');
+      const n = cardsOn ? Game.cards[Game.turn][k] || 0 : 0;
+      b.classList.toggle('hidden', !cardsOn);
+      b.disabled = !canUseCard(k);
+      b.textContent = CARD_INFO[k].icon + ' ' + CARD_INFO[k].name + ' ×' + n;
+    });
+    $('qTools').classList.toggle('hidden', !(hintOn || cardsOn));
+  }
+
+  function showHint() {
+    refreshQuestionTools();
+    const q = Game.questions[Game.activeCell];
+    announce(SETTINGS.answerMode === 'choices' ? 'حُذف خياران خاطئان' : (q ? hintText(q) : ''));
   }
 
   function qActions() { return document.querySelectorAll('#questionModal .q-actions .btn-text'); }
@@ -486,14 +654,119 @@ const UI = (function () {
   function closeQuestion() {
     $('qHint').classList.remove('hint-right', 'hint-wrong');
     $('questionModal').classList.remove('show');
+    document.querySelectorAll('.hex.selected').forEach(h => h.classList.remove('selected'));
   }
 
+  /* الرقم وشريط الوقت معاً. «بلا مؤقت» أو بعد كشف الإجابة: لا هذا ولا ذاك
+     — شريط واقف كان سيوحي بوقت لا وجود له. */
   function updateTimer(seconds) {
     const wrap = $('qTimer');
-    if (seconds === null) { wrap.classList.add('hidden'); return; }
+    const bar = $('qTimebar');
+    if (seconds === null || !SETTINGS.timer) {
+      wrap.classList.add('hidden');
+      if (bar) bar.classList.add('hidden');
+      return;
+    }
     wrap.classList.remove('hidden');
     $('qTimerText').textContent = seconds;
     wrap.classList.toggle('urgent', seconds <= 5);
+    if (bar) {
+      bar.classList.remove('hidden');
+      bar.classList.toggle('urgent', seconds <= 5);
+      $('qTimebarFill').style.width = Math.max(0, Math.min(100, seconds / SETTINGS.timer * 100)) + '%';
+    }
+  }
+
+  /* ------------------------------------------------------- سجل المباراة */
+
+  const RES_TEXT = {
+    right: '✔ صح', wrong: '✖ خطأ', timeout: '⏱ انتهى الوقت', skip: '↷ تخطّوا', other: '⇄ للفريق الآخر',
+  };
+
+  /** سطر سجل: من، أي حرف، النتيجة، النقاط — والسؤال وإجابته تحته */
+  function logItem(e) {
+    if (e.card) {
+      const info = CARD_INFO[e.card];
+      return el('li', { class: 'log-card' },
+        escapeHtml(info.icon + ' ' + teamName(e.t) + ' استعمل «' + info.name + '»'));
+    }
+    let head = (RES_TEXT[e.res] || e.res) + ' · ' + e.l + ' · ' + teamName(e.t);
+    if (e.steal) head += ' · 🎯 سرقة';
+    if (e.gold) head += ' · ★';
+    if (e.hint) head += ' · 💡';
+    if (e.second) head += ' · 🃏 ثم سؤال آخر';
+    const li = el('li', { class: 'log-' + (e.res === 'right' || e.res === 'other' ? 'ok' : 'no') });
+    li.appendChild(el('div', { class: 'log-top' },
+      '<span>' + escapeHtml(head) + '</span>' +
+      (e.pts ? '<b style="color:' + teamColor(e.by) + '">+' + e.pts + '</b>' : '')));
+    li.appendChild(el('div', { class: 'log-q' }, escapeHtml(e.q) + ' — <b>' + escapeHtml(e.a) + '</b>'));
+    return li;
+  }
+
+  function fillLog(list, entries) {
+    list.innerHTML = '';
+    if (!entries.length) { list.appendChild(el('li', { class: 'log-empty' }, 'لا شيء بعد')); return; }
+    entries.forEach(e => list.appendChild(logItem(e)));
+  }
+
+  function renderLog() {
+    const list = $('logList');
+    if (!list || !$('logDrawer').classList.contains('open')) return;
+    fillLog(list, (Game.log || []).slice().reverse());
+  }
+
+  /* ------------------------------------------------------- التدريب الفردي */
+
+  /** يرسم سؤال التدريب الحالي وحالته: الاختيارات، والنتيجة، والعدّاد */
+  function renderPractice() {
+    const s = Practice.state;
+    const q = s.q;
+    $('pScore').textContent = s.total
+      ? 'صح ' + s.right + ' من ' + s.total + (s.streak > 1 ? ' · متتالية ' + s.streak : '') +
+        (s.best > 1 ? ' · أفضل ' + s.best : '')
+      : 'ابدأ — لا وقت ولا خصم';
+    const row = $('pChoices');
+    row.innerHTML = '';
+    const fb = $('pFeedback');
+    fb.classList.remove('hint-right', 'hint-wrong');
+    if (!q) {
+      $('pLetter').textContent = '؟';
+      $('pText').textContent = 'لا أسئلة بهذه الفئة وهذا المستوى — جرّب اختياراً آخر.';
+      fb.textContent = '';
+      $('pNext').disabled = true;
+      return;
+    }
+    $('pNext').disabled = false;
+    $('pLetter').textContent = q.letter;
+    $('pText').textContent = q.q;
+    q.options.forEach((opt, i) => {
+      const b = el('button', { class: 'btn btn-choice', type: 'button' });
+      b.appendChild(el('span', { class: 'choice-num' }, String(i + 1)));
+      b.appendChild(document.createTextNode(opt));
+      if (s.picked !== null) {
+        b.disabled = true;
+        b.classList.toggle('is-right', opt === q.a);
+        b.classList.toggle('is-wrong', i === s.picked && opt !== q.a);
+      }
+      b.onclick = () => practicePick(i);
+      row.appendChild(b);
+    });
+    if (s.picked === null) {
+      fb.textContent = 'الإجابة تبدأ بحرف « ' + q.letter + ' » — اختر واحدة';
+    } else {
+      const right = q.options[s.picked] === q.a;
+      fb.textContent = right ? '✔ إجابة صحيحة!' : '✖ خطأ — الصحيحة: ' + q.a;
+      fb.classList.add(right ? 'hint-right' : 'hint-wrong');
+      announce(fb.textContent);
+    }
+  }
+
+  function toggleLog(force) {
+    const d = $('logDrawer');
+    const open = force === undefined ? !d.classList.contains('open') : force;
+    d.classList.toggle('open', open);
+    d.setAttribute('aria-hidden', open ? 'false' : 'true');
+    if (open) renderLog();
   }
 
   /* ------------------------------------------------------- نهاية الجولة */
@@ -531,6 +804,15 @@ const UI = (function () {
 
       $('roundScore').textContent =
         SETTINGS.teamA.name + ' ' + Game.wins.A + '  —  ' + Game.wins.B + ' ' + SETTINGS.teamB.name;
+      $('roundScore').setAttribute('aria-label', 'الجولات: ' + $('roundScore').textContent);
+
+      // أسئلة الجولة ونقاطها — منفصلة عن الجولات أعلاه
+      const items = roundLog(Game.round);
+      $('roundSummaryHead').textContent = 'أسئلة الجولة (' + items.length + ') · نقاط الجولة: ' +
+        SETTINGS.teamA.name + ' ' + roundPoints(Game.round, 'A') + ' — ' +
+        roundPoints(Game.round, 'B') + ' ' + SETTINGS.teamB.name;
+      fillLog($('roundSummaryList'), items);
+      $('roundSummary').open = false;
       $('roundNextBtn').textContent = isLast ? 'النتيجة النهائية' : 'الجولة التالية';
 
       /* ⚠️ زر التقدّم للمقدّم وحده. `nextRound` محروسة أصلاً، لكن الزر
@@ -577,6 +859,11 @@ const UI = (function () {
       '<span class="end-dash">—</span>' +
       '<span style="color:' + teamColor('B') + '">' + b + ' ' + escapeHtml(SETTINGS.teamB.name) + '</span>';
 
+    const pts = Game.points || { A: 0, B: 0 };
+    $('endPoints').textContent = 'نقاط الإجابات: ' + SETTINGS.teamA.name + ' ' + pts.A + ' — ' + pts.B + ' ' + SETTINGS.teamB.name;
+    fillLog($('endLogList'), (Game.log || []).slice());
+    $('endNote').classList.toggle('hidden', !judge);
+
     celebrate(w);
     Sound.win();
   }
@@ -599,11 +886,10 @@ const UI = (function () {
 
     if (online && Game.phase === 'playing') {
       const bar = $('turnBar');
-      const mine = Net.myTeam() === Game.turn;
-      bar.textContent = mine
-        ? 'دوركم — اختر خلية (' + teamName(Game.turn) + ')'
-        : 'دور ' + teamName(Game.turn) + ' — انتظر';
+      bar.textContent = turnText();
       bar.style.background = teamColor(Game.turn);
+      renderCardTray();
+      if (isQuestionOpen()) refreshQuestionTools();
     }
   }
 
@@ -713,6 +999,7 @@ const UI = (function () {
     openQuestion, showAnswer, showPick, closeQuestion, updateTimer,
     showRoundResult, hideRoundResult, suspendOverlays, showMatchResult,
     renderHowtoDemo, celebrate,
+    refreshQuestionTools, showHint, toggleLog, skipCountdown, renderPractice,
     applyRole, renderLobby, renderRoomBar,
     flashVerdict, offerUndo, hideUndo, banner,
     isQuestionOpen, isScreen,

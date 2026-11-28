@@ -11,7 +11,7 @@
    إلى الأبد — وهذا أشهر خطأ في عمّال الخدمة.
    ========================================================================== */
 
-const CACHE_VERSION = 'huroof-v16';
+const CACHE_VERSION = 'huroof-v17';
 
 const ASSETS = [
   './',
@@ -23,6 +23,7 @@ const ASSETS = [
   './js/utils.js',
   './js/hive.js',
   './js/game.js',
+  './js/practice.js',
   './js/ui.js',
   './js/net.js',
   './js/online.js',

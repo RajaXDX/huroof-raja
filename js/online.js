@@ -82,6 +82,9 @@ const Online = (function () {
       answerMode: SETTINGS.answerMode,
       levelA: SETTINGS.levelA,
       levelB: SETTINGS.levelB,
+      cats: SETTINGS.cats,
+      surprises: SETTINGS.surprises,
+      hints: SETTINGS.hints,
     }));
   }
 
@@ -124,6 +127,7 @@ const Online = (function () {
       const hadQuestion = hadOpen !== null && Game.questions[hadOpen] ? Game.questions[hadOpen].q : null;
       const oldOwners = (Game.owners || []).slice();
       const oldTurn = Game.turn;
+      const oldLetters = (Game.letters || []).join('');
       const sameRound = Game.round === state.round && Game.cells.length === (state.cells || []).length;
 
       restoreGame(state);
@@ -136,8 +140,10 @@ const Online = (function () {
            وعند الرجوع من «انتهت الجولة» إلى اللعب: تراجع المقدّم عن الحكم
            الحاسم، فيجب أن يختفي إبراز مسار الفوز والإعلان معاً. */
         const undone = wasPhase === 'round-over' && Game.phase === 'playing';
+        // «بدّل الحرف» يغيّر حرف خلية في منتصف الجولة — يُعاد الرسم ليظهر
         const boardChanged = wasPhase === 'idle' || Game.round !== apply._round || undone ||
-                             document.querySelectorAll('.hex').length !== Game.cells.length;
+                             document.querySelectorAll('.hex').length !== Game.cells.length ||
+                             (sameRound && Game.letters.join('') !== oldLetters);
         apply._round = Game.round;
 
         if (undone) UI.hideRoundResult();
@@ -146,9 +152,12 @@ const Online = (function () {
 
         // من أخذ الخلية؟ يُعلَن عند المشاهدين كما عند المقدّم
         if (sameRound && !undone) {
+          // ومع السرقة تنتقل خلية من فريق لفريق، لا من فراغ فقط
+          const last = Game.log[Game.log.length - 1];
           Game.owners.forEach((o, i) => {
-            if (o !== oldOwners[i] && oldOwners[i] === null && o !== null) {
-              UI.flashVerdict(i, o, oldTurn);
+            if (o !== oldOwners[i] && o !== null) {
+              const pts = last && last.to === o ? last.pts : 0;
+              UI.flashVerdict(i, o, oldTurn, pts, false);
             }
           });
         }
@@ -162,6 +171,7 @@ const Online = (function () {
           UI.openQuestion(Game.activeCell);
         }
         if (Game.answerShown) UI.showAnswer();
+        UI.refreshQuestionTools();   // التلميح والبطاقات كما عند من استعملها
         UI.applyRole();
         if (Game.picked !== null) {
           // ضيف اختار: الجميع يرى النتيجة، والمقدّم وحده يسوّيها
