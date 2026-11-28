@@ -100,7 +100,7 @@ function renderColorPickers() {
 
 /* ------------------------------------------------------ أزرار الخيارات */
 
-function renderChoiceGroup(containerId, options, currentValue, onPick) {
+function renderChoiceGroup(containerId, options, currentValue, onPick, plain) {
   const wrap = $(containerId);
   wrap.innerHTML = '';
 
@@ -111,6 +111,13 @@ function renderChoiceGroup(containerId, options, currentValue, onPick) {
     }, escapeHtml(opt.label));
 
     btn.onclick = () => {
+      // `plain`: مجموعة خارج إعدادات المباراة (التدريب) — تُرسم وحدها
+      if (plain) {
+        Sound.select();
+        onPick(opt.value);
+        wrap.querySelectorAll('.choice').forEach(x => x.classList.toggle('selected', x === btn));
+        return;
+      }
       if (matchSettingsLocked()) return;
       Sound.select();
       onPick(opt.value);
@@ -175,6 +182,19 @@ function renderSetup() {
 
   $('swapToggle').classList.toggle('on', SETTINGS.swapSides);
   $('soundToggle').classList.toggle('on', SETTINGS.sound);
+  $('surprisesToggle').classList.toggle('on', !!SETTINGS.surprises);
+  $('hintsToggle').classList.toggle('on', !!SETTINGS.hints);
+  $('countdownToggle').classList.toggle('on', SETTINGS.countdown !== false);
+
+  renderCatChoices();
+
+  // شدّة الصوت: لا معنى لها والصوت مكتوم
+  $('volumeRow').classList.toggle('hidden', !SETTINGS.sound);
+  renderChoiceGroup('volumeChoices', [
+    { label: 'منخفض', value: 'low' },
+    { label: 'متوسط', value: 'mid' },
+    { label: 'مرتفع', value: 'high' },
+  ], SETTINGS.volume || 'mid', v => { SETTINGS.volume = v; Sound.setVolume(v); });
 
   updateSetupPreview();
 }
@@ -220,6 +240,45 @@ function toggleSwapSides() {
   renderSetup();
 }
 
+/* فئات الأسئلة: اختيار متعدد. «كل الفئات» يمسح الاختيار، والضغط على فئة
+   يضيفها أو يزيلها. لا تُعرض إلا الفئات التي لها أسئلة في البنك فعلاً. */
+function renderCatChoices() {
+  const box = $('catChoices');
+  if (!box) return;
+  box.innerHTML = '';
+  const counts = catCounts();
+  const chosen = SETTINGS.cats || [];
+  const add = (label, on, onClick) => {
+    const b = el('button', { class: 'choice' + (on ? ' selected' : ''), type: 'button',
+                             'aria-pressed': on ? 'true' : 'false' }, escapeHtml(label));
+    b.onclick = () => {
+      if (matchSettingsLocked()) return;
+      Sound.select();
+      onClick();
+      saveSettings();
+      renderCatChoices();
+    };
+    box.appendChild(b);
+  };
+  add('كل الفئات', !chosen.length, () => { SETTINGS.cats = []; });
+  Object.keys(CATEGORIES).filter(k => counts[k]).forEach(k => {
+    const on = chosen.includes(k);
+    add(CATEGORIES[k] + ' · ' + counts[k], on, () => {
+      SETTINGS.cats = on ? chosen.filter(c => c !== k) : chosen.concat(k);
+    });
+  });
+}
+
+/** مفاتيح تشغيل/إطفاء للإضافات — شأن المباراة، فتُقفل عن الضيف أونلاين */
+function toggleSetting(key) {
+  // العدّ التنازلي شأن الجهاز وحده (يُعرض عنده فقط)، فلا يُقفل
+  if (key !== 'countdown' && matchSettingsLocked()) return;
+  SETTINGS[key] = key === 'countdown' ? SETTINGS[key] === false : !SETTINGS[key];
+  Sound.select();
+  saveSettings();
+  renderSetup();
+}
+
 function toggleSound() {
   SETTINGS.sound = !SETTINGS.sound;
   Sound.setEnabled(SETTINGS.sound);
@@ -238,6 +297,7 @@ function goHowTo() { Sound.click(); UI.suspendOverlays(); showScreen('screen-how
 
 function goSetup() {
   Sound.click();
+  $('quickNote').classList.add('hidden');
   UI.suspendOverlays();
   showScreen('screen-setup');
   renderSetup();
@@ -249,6 +309,76 @@ function goSetup() {
 function setupBack() {
   if (Online.active()) { goOnline(); return; }
   goHome();
+}
+
+/* ------------------------------------------------------ الجولة السريعة */
+
+/* إعداد جاهز: لوحة ٤×٤ وجولة واحدة، ثم شاشة الإعدادات نفسها ليعدّل من
+   شاء قبل البدء. ما كان قبلها يُحفظ، و«رجّع إعداداتي» يعيده. */
+let quickBefore = null;
+
+function quickRound() {
+  if (Online.active()) { uiToast('الجولة السريعة على جهاز واحد — اخرج من الروم أولاً'); return; }
+  if (!quickBefore) quickBefore = { size: SETTINGS.size, rounds: SETTINGS.rounds };
+  SETTINGS.size = 4;
+  SETTINGS.rounds = 1;
+  saveSettings();
+  goSetup();
+  $('quickNote').classList.remove('hidden');
+}
+
+function undoQuickRound() {
+  if (quickBefore) {
+    SETTINGS.size = quickBefore.size;
+    SETTINGS.rounds = quickBefore.rounds;
+    quickBefore = null;
+    saveSettings();
+  }
+  $('quickNote').classList.add('hidden');
+  renderSetup();
+}
+
+/* ------------------------------------------------------ التدريب الفردي */
+
+function goPractice() {
+  Sound.click();
+  UI.suspendOverlays();
+  showScreen('screen-practice');
+  syncTabs();
+  renderPracticeFilters();
+  if (!Practice.state.q || Practice.state.picked !== null) Practice.next();
+  UI.renderPractice();
+}
+
+function renderPracticeFilters() {
+  const counts = catCounts();
+  const cats = [{ label: 'كل الفئات', value: 'all' }].concat(
+    Object.keys(CATEGORIES).filter(k => counts[k]).map(k => ({ label: CATEGORIES[k], value: k })));
+  renderChoiceGroup('practiceCats', cats, Practice.state.cat, v => {
+    Practice.setFilter(v, undefined); Practice.next(); UI.renderPractice();
+  }, true);
+  renderChoiceGroup('practiceLevels', [
+    { label: 'سهل', value: 'easy' },
+    { label: 'متوسط', value: 'medium' },
+    { label: 'صعب', value: 'hard' },
+    { label: 'مختلط', value: 'mixed' },
+  ], Practice.state.level, v => {
+    Practice.setFilter(undefined, v); Practice.next(); UI.renderPractice();
+  }, true);
+}
+
+function practicePick(i) {
+  const right = Practice.choose(i);
+  if (right === null) return;
+  if (right) Sound.correct(); else Sound.wrong();
+  UI.renderPractice();
+  $('pNext').focus();
+}
+
+function practiceNext() {
+  Sound.click();
+  Practice.next();
+  UI.renderPractice();
 }
 
 /** تبويب «اللوحة» يعمل فقط أثناء مباراة قائمة — وإلا فلا لوحة يُرجع إليها */
@@ -316,6 +446,7 @@ async function beginMatch() {
     }
     $('inputNameB').removeAttribute('aria-invalid');
   }
+  quickBefore = null;   // بدأت المباراة: إعدادات الجولة السريعة صارت إعداداته
   startMatch();
 }
 
@@ -572,6 +703,7 @@ function dropRoomSession() {
 document.addEventListener('DOMContentLoaded', async () => {
   applyTheme(SETTINGS.palette);
   Sound.setEnabled(SETTINGS.sound);
+  Sound.setVolume(SETTINGS.volume || 'mid');
 
   await loadBank();
   const stats = bankStats();
@@ -616,6 +748,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
       e.preventDefault();
       undoVerdict();
+      return;
+    }
+    // التدريب: 1–4 تختار، وEnter للسؤال التالي بعد الإجابة
+    if (UI.isScreen('screen-practice') && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) {
+      if (e.key >= '1' && e.key <= '4') practicePick(Number(e.key) - 1);
+      else if (e.key === 'Enter' && Practice.state.picked !== null && e.target === document.body) practiceNext();
       return;
     }
     if (!$('questionModal').classList.contains('show')) return;

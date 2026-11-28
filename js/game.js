@@ -28,6 +28,15 @@ const DEFAULT_SETTINGS = {
   levelA: 'mixed',
   levelB: 'mixed',
   sound: true,
+  volume: 'mid',        // low | mid | high — شدّة المؤثرات حين تكون مفعّلة
+  // فئات الأسئلة: [] = كل الفئات. الحرف الذي لا سؤال له في الفئات المختارة
+  // يُسأل من كل الفئات، بدل خلية بلا سؤال.
+  cats: [],
+  // إضافات اختيارية تغيّر المنافسة — كلها مطفأة افتراضياً، فاللعب
+  // التقليدي هو نفسه تماماً ما لم يفعّلها أحد.
+  surprises: false,     // بطاقات المفاجأة والخلية الذهبية
+  hints: false,         // تلميح بنصف النقاط
+  countdown: true,      // عدّ تنازلي قصير قبل كل جولة (شأن الجهاز، يُتخطّى بلمسة)
 };
 
 /* نسخة عميقة لا `Object.assign({}, DEFAULT_SETTINGS)`: الأخيرة تنسخ كائنَي
@@ -130,6 +139,23 @@ async function loadBank() {
   return BANK;
 }
 
+/* أسماء فئات بنك الأسئلة. لا تظهر في الإعدادات إلا الفئات التي لها أسئلة
+   فعلاً (`catCounts`) — فلا يُختار «ثقافة عامة» لا وجود لها في البيانات. */
+const CATEGORIES = {
+  religion: 'دين', history: 'تاريخ', geography: 'جغرافيا', science: 'علوم',
+  language: 'لغة وأدب', nature: 'طبيعة', animals: 'حيوانات', food: 'طعام',
+  sports: 'رياضة', tech: 'تقنية', daily: 'حياة يومية',
+};
+
+/** عدد الأسئلة في كل فئة: { science: 120, ... } */
+function catCounts() {
+  const out = {};
+  Object.values(BANK).forEach(list => list.forEach(q => {
+    if (q.cat) out[q.cat] = (out[q.cat] || 0) + 1;
+  }));
+  return out;
+}
+
 function bankStats() {
   const letters = Object.keys(BANK);
   const total = letters.reduce((n, k) => n + BANK[k].length, 0);
@@ -149,9 +175,13 @@ function bankStats() {
  * @param {string} [level] easy | medium | hard | mixed
  * @param {string} [avoid] نص سؤال لا يُعاد (عند «سؤال آخر»)
  */
-function drawQuestion(letter, level, avoid) {
-  const list = BANK[letter];
-  if (!list || !list.length) return null;
+function drawQuestion(letter, level, avoid, cats) {
+  const all = BANK[letter];
+  if (!all || !all.length) return null;
+  // الفئات المختارة، إن كان للحرف أسئلة فيها — وإلا كل أسئلته
+  const wanted = cats || SETTINGS.cats || [];
+  const inCats = wanted.length ? all.filter(q => wanted.includes(q.cat)) : all;
+  const list = inCats.length ? inCats : all;
 
   const seen = new Set(SEEN[letter] || []);
   const tiers = LEVEL_TIERS[level] || LEVEL_TIERS.mixed;
@@ -173,7 +203,7 @@ function drawQuestion(letter, level, avoid) {
 
     const pick = fresh[Math.floor(Math.random() * fresh.length)];
     const q = Object.assign({ letter }, list[pick]);
-    q.options = buildOptions(q, list);
+    q.options = buildOptions(q, all);
     return q;
   }
   return null;
@@ -257,6 +287,20 @@ const Game = {
   // لماذا انتهت الجولة: path = وصل · count = لا أحد يستطيع الوصل فحُسمت
   // بعدد الخلايا · draw = تعادل في العدد. يحتاجها إعلان الجولة ليقول الصدق.
   roundReason: null,
+
+  /* ------------------------------------------- النقاط والسجل والإضافات
+     ⚠️ **النقاط لا تحسم شيئاً.** الجولة تُحسم بالمسار والمباراة بالجولات
+     كما كانت. النقاط حصيلة الإجابات وحدها، تُعرض منفصلة عن الخلايا
+     والجولات حتى لا يختلط «كم أجبنا» بـ«من فاز». */
+  points: { A: 0, B: 0 },
+  log: [],            // أحداث المباراة: سؤال، حكم، بطاقة — الأحدث في الآخر
+  cards: { A: {}, B: {} },   // البطاقات الباقية لكل فريق: { second, swap, steal }
+  golden: [],         // خلايا ذهبية في هذه الجولة
+  armed: null,        // 'second' = «فرصة ثانية» مفعّلة على السؤال المفتوح
+  stealing: false,    // صاحب الدور فعّل «سرقة» ولم يختر الخلية بعد
+  stolenFrom: null,   // السؤال المفتوح على خلية للخصم: مالكها قبل السرقة
+  hinted: false,      // استُعمل تلميح على السؤال المفتوح
+  hiddenOpts: [],     // في الاختيارات: الخياران اللذان حذفهما التلميح
 };
 
 /* ------------------------------------------------- حفظ الحالة واستعادتها */
@@ -266,7 +310,8 @@ const Game = {
    ⚠️ لا `timerId` (مؤقّت محلي) ولا `timeLeft` (يُشتقّ من `deadline`). */
 const GAME_FIELDS = ['phase', 'round', 'wins', 'rows', 'cols', 'cells', 'owners',
   'letters', 'questions', 'axis', 'turn', 'activeCell', 'answerShown', 'picked',
-  'winner', 'winPath', 'deadline', 'firstVertical', 'roundReason'];
+  'winner', 'winPath', 'deadline', 'firstVertical', 'roundReason',
+  'points', 'log', 'cards', 'golden', 'armed', 'stealing', 'stolenFrom', 'hinted', 'hiddenOpts'];
 
 function serializeGame() {
   const out = {};
@@ -278,6 +323,12 @@ function restoreGame(state) {
   GAME_FIELDS.forEach(k => { if (k in state) Game[k] = state[k]; });
   if (Game.picked === undefined) Game.picked = null;
   Game.deadline = Game.deadline || 0;
+  // مباراة محفوظة من نسخة قبل النقاط والبطاقات: حقولها غائبة لا فارغة
+  if (!('points' in state)) Game.points = { A: 0, B: 0 };
+  if (!('log' in state)) Game.log = [];
+  if (!('cards' in state)) Game.cards = { A: {}, B: {} };
+  Game.golden = Game.golden || [];
+  Game.hiddenOpts = Game.hiddenOpts || [];
 }
 
 /* ------------------------------------------------- المباراة المحلية المحفوظة */
@@ -318,6 +369,9 @@ function startMatch() {
 
   Game.round = 0;
   Game.wins = { A: 0, B: 0 };
+  Game.points = { A: 0, B: 0 };
+  Game.log = [];
+  Game.cards = { A: freshCards(), B: freshCards() };
   // من يأخذ العمودي أولاً قرعة — كان الفريق الأول دائماً، فيأخذه في
   // الجولتين الأولى والثالثة من ثلاث
   Game.firstVertical = coin();
@@ -350,6 +404,14 @@ function startRound() {
   // والأسئلة تُسحب عند فتح كل خلية (`selectCell`) لا هنا.
   Game.letters = pickLetters(Game.cells.length);
   Game.questions = Game.letters.map(() => null);
+
+  // الخلية الذهبية: واحدة، أو اثنتان في اللوحات الكبيرة. لا تظهر إلا مع
+  // المفاجآت — اللعب التقليدي بلا أي خلية خاصة.
+  Game.golden = SETTINGS.surprises
+    ? shuffle(Game.cells.map(c => c.index)).slice(0, SETTINGS.size >= 6 ? 2 : 1)
+    : [];
+  clearQuestionExtras();
+  Game.stealing = false;
 
   /* الاتجاهات: اللوحة المربعة تعطي العمودي أفضلية ~3% لأن السداسيات تتداخل
      رأسياً. التبديل كل جولة يلغيها على عدد زوجي من الجولات — أما الجولة
@@ -388,13 +450,26 @@ function startRound() {
 function selectCell(index) {
   if (Game.phase !== 'playing') return;
   if (Game.activeCell !== null) return;             // سؤال مفتوح بالفعل
-  if (Game.owners[index] !== null) return;          // الخلية مأخوذة
+  // بطاقة «سرقة» مفعّلة: الخلية المختارة يجب أن تكون للخصم
+  const stealing = Game.stealing && Game.owners[index] === otherTeam(Game.turn);
+  if (Game.stealing && !stealing) {
+    if (Game.owners[index] === null) uiToast('فعّلتم السرقة — اختاروا خلية للخصم، أو ألغوا البطاقة');
+    return;
+  }
+  if (!stealing && Game.owners[index] !== null) return;   // الخلية مأخوذة
 
   // أونلاين: الاختيار لمن عليه الدور. المنع هنا لا في ui.js — ui لا يقرّر.
   if (!Online.canPick()) { uiToast(Online.whyCannotPick()); return; }
 
-  // السؤال يُسحب الآن، بمستوى الفريق الذي سيجيب
-  if (!Game.questions[index]) {
+  clearQuestionExtras();
+  if (stealing) {
+    // سؤال جديد لخلية الخصم — سؤالها القديم أُجيب عنه وكُشف
+    Game.stolenFrom = Game.owners[index];
+    Game.stealing = false;
+    const old = Game.questions[index];
+    Game.questions[index] = drawQuestion(Game.letters[index], teamLevel(Game.turn), old && old.q);
+  } else if (!Game.questions[index]) {
+    // السؤال يُسحب الآن، بمستوى الفريق الذي سيجيب
     Game.questions[index] = drawQuestion(Game.letters[index], teamLevel(Game.turn));
   }
   markSeen(Game.questions[index]);
@@ -445,7 +520,7 @@ function tickTimer() {
     if (Game.answerShown) return;       // الإجابة كُشفت — الحكم للمقدّم لا للساعة
     if (Online.isJudge()) {
       uiToast('انتهى الوقت!');
-      resolveAnswer(false);
+      resolveAnswer(false, 'timeout');
     }
   }
 }
@@ -486,6 +561,9 @@ function replaceQuestion() {
   Game.questions[index] = next;
   markSeen(next);
   Game.answerShown = false;
+  // التلميح كان للسؤال القديم: لا يُحسب على الجديد ولا يُنقل إليه
+  Game.hinted = false;
+  Game.hiddenOpts = [];
   Game.deadline = SETTINGS.timer ? Date.now() + SETTINGS.timer * 1000 : 0;
   UI.openQuestion(index);
   UI.applyRole();
@@ -507,12 +585,18 @@ function cancelQuestion() {
   stopTimer();
 
   const index = Game.activeCell;
+  // بلا حكم = كأن السؤال لم يُفتح: بطاقة استُعملت عليه تعود لصاحبها
+  if (Game.armed === 'second') Game.cards[Game.turn].second += 1;
+  if (Game.stolenFrom) Game.cards[Game.turn].steal += 1;
+  clearQuestionExtras();
   Game.activeCell = null;
   Game.answerShown = false;
   Game.picked = null;
   Game.deadline = 0;
-  Game.questions[index] = null;
+  // خلية الخصم تبقى له بسؤالها؛ الخلية المتاحة تسحب سؤالاً جديداً لاحقاً
+  if (Game.owners[index] === null) Game.questions[index] = null;
   UI.closeQuestion();
+  UI.renderStatus();
   saveLocalMatch();
   Online.publish();
 }
@@ -538,6 +622,7 @@ function chooseOption(i) {
   // -1 = «لا نعرف»: استسلام صريح بدل انتظار الثلاثين ثانية كاملة
   const q = Game.questions[Game.activeCell];
   if (!q || !q.options || !(i === -1 || (i >= 0 && i < q.options.length))) return;
+  if (Game.hiddenOpts.includes(i)) return;          // حذفه التلميح
 
   Game.picked = i;
   stopTimer();
@@ -574,14 +659,20 @@ function settlePick() {
 /**
  * يُنهي السؤال المفتوح ويوزّع الخلية حسب النتيجة والقاعدة المختارة.
  */
-function resolveAnswer(correct) {
+function resolveAnswer(correct, why) {
   if (Game.activeCell === null) return;
   if (!Online.isJudge()) return;
+
+  // «فرصة ثانية» مفعّلة: الخطأ لا يكلّف الخلية — سؤال آخر للحرف نفسه
+  if (!correct && Game.armed === 'second') { secondChance(why); return; }
 
   const answering = Game.turn;
   let owner = null;   // 'free' تترك الخلية بلا مالك فتبقى متاحة
 
-  if (correct) {
+  if (Game.stolenFrom) {
+    // السرقة: الصحيحة تنقل الخلية، والخاطئة تُبقيها لصاحبها مهما كانت القاعدة
+    owner = correct ? answering : Game.stolenFrom;
+  } else if (correct) {
     owner = answering;
   } else if (SETTINGS.wrongRule === 'opponent') {
     owner = otherTeam(answering);
@@ -589,7 +680,7 @@ function resolveAnswer(correct) {
     owner = 'blocked';
   }
 
-  settleQuestion(owner, correct);
+  settleQuestion(owner, correct, why);
 }
 
 /**
@@ -609,7 +700,7 @@ function awardOther() {
   // في الاختيارات: إن ضُغط اختيار فالتسوية جارية — لا حكمان على سؤال واحد
   if (Game.picked !== null) return;
 
-  settleQuestion(otherTeam(Game.turn), true);
+  settleQuestion(otherTeam(Game.turn), true, 'other');
 }
 
 /**
@@ -622,7 +713,7 @@ function awardOther() {
  * @param {('A'|'B'|'blocked'|null)} owner مالك الخلية بعد الحكم
  * @param {boolean} scored هل كُسبت نقطة؟ (الصوت وحده يتبعه)
  */
-function settleQuestion(owner, scored) {
+function settleQuestion(owner, scored, why) {
   stopTimer();
 
   // لقطة قبل أي تغيير — للتراجع. ضغطة خاطئة كانت تسلّم خلية، بل قد تُنهي
@@ -631,6 +722,26 @@ function settleQuestion(owner, scored) {
 
   const index = Game.activeCell;
   const answering = Game.turn;
+
+  // النقاط لمن أجاب صحيحاً فقط — لا لمن ورث خلية بخطأ خصمه
+  const earner = scored && (owner === 'A' || owner === 'B') ? owner : null;
+  const gold = Game.golden.includes(index) && !Game.stolenFrom;
+  const pts = earner ? questionPoints(earner === answering && Game.hinted, gold) : 0;
+  if (earner) Game.points[earner] += pts;
+
+  const q = Game.questions[index];
+  addLog({
+    t: answering, l: Game.letters[index], q: q ? q.q : '', a: q ? q.a : '',
+    res: earner === answering ? 'right'
+       : why === 'other' ? 'other'
+       : why === 'timeout' ? 'timeout'
+       : Game.picked === -1 ? 'skip' : 'wrong',
+    to: owner, pts: pts, by: earner,
+    gold: gold, hint: Game.hinted, steal: !!Game.stolenFrom,
+  });
+  // الذهبية الصحيحة بلا تلميح تمنح دوراً إضافياً لمن أخذها
+  const bonusTurn = !!(gold && earner && !(earner === answering && Game.hinted));
+  clearQuestionExtras();
 
   Game.owners[index] = owner;
   if (scored) Sound.correct(); else Sound.wrong();
@@ -642,7 +753,7 @@ function settleQuestion(owner, scored) {
   UI.closeQuestion();
   UI.paintCell(index);
   UI.renderStatus();
-  UI.flashVerdict(index, owner, answering);
+  UI.flashVerdict(index, owner, answering, pts, bonusTurn);
 
   // قاعدة «تبقى متاحة» تترك الخلية بلا مالك. سؤالها عُرض وكُشفت إجابته،
   // فنُفرغها لتسحب الفتحة التالية سؤالاً جديداً.
@@ -650,13 +761,216 @@ function settleQuestion(owner, scored) {
 
   const finished = checkRoundEnd();
   if (!finished) {
-    Game.turn = otherTeam(answering);
+    Game.turn = bonusTurn ? earner : otherTeam(answering);
+    if (Game.turn !== answering) Sound.turn();
     UI.renderStatus();
     UI.applyRole();
   }
   saveLocalMatch();
   if (Online.isJudge()) UI.offerUndo();
   // بثّة واحدة بعد استقرار الحالة — سواء انتهت الجولة أم تبدّل الدور
+  Online.publish();
+}
+
+/* ------------------------------------------------- النقاط والسجل */
+
+/* قيمة الإجابة الصحيحة: نقطتان، ونقطة واحدة بتلميح، وأربع على الخلية
+   الذهبية بلا تلميح. التلميح يلغي مكافأة الذهبية كلها (النقاط والدور). */
+const POINTS = { right: 2, hinted: 1, gold: 4 };
+function questionPoints(hinted, gold) {
+  if (hinted) return POINTS.hinted;
+  return gold ? POINTS.gold : POINTS.right;
+}
+
+/** حدث في سجل المباراة. مسقوف حتى لا يثقل البثّ في المباريات الطويلة. */
+function addLog(entry) {
+  Game.log.push(Object.assign({ r: Game.round }, entry));
+  if (Game.log.length > 160) Game.log.splice(0, Game.log.length - 160);
+}
+
+/** أسئلة جولة واحدة (للملخص بعدها) */
+function roundLog(r) { return Game.log.filter(e => e.r === r && e.q); }
+
+/** نقاط فريق في جولة واحدة */
+function roundPoints(r, team) {
+  return roundLog(r).reduce((n, e) => n + (e.by === team ? e.pts : 0), 0);
+}
+
+/* ------------------------------------------- بطاقات المفاجأة والتلميح */
+
+/* كل بطاقة مرة واحدة لكل فريق في المباراة. الشرح نفسه يظهر قبل
+   الاستعمال، فلا يُفاجأ أحد بأثر لم يُقل له. */
+const CARD_INFO = {
+  second: { name: 'فرصة ثانية', icon: '🃏',
+    explain: 'إن أخطأتم في هذا السؤال لا تخسرون الخلية: يأتيكم سؤال آخر للحرف نفسه ويبقى الدور لكم. مرة واحدة في المباراة.' },
+  swap:   { name: 'بدّل الحرف', icon: '🔀',
+    explain: 'يتغيّر حرف هذه الخلية إلى حرف آخر عشوائي، ويأتي سؤال جديد له. يبقى الحرف الجديد على اللوحة. مرة واحدة في المباراة.' },
+  steal:  { name: 'سرقة', icon: '🎯',
+    explain: 'بدل خلية فارغة، اختاروا خلية يملكها الخصم وأجيبوا سؤالها: الصحيحة تجعلها لكم، والخاطئة تُبقيها له وينتقل الدور. مرة واحدة في المباراة.' },
+};
+
+function freshCards() { return { second: 1, swap: 1, steal: 1 }; }
+
+/* ما يخصّ السؤال المفتوح وحده. يُصفَّر عند فتح خلية وبعد كل حكم. */
+function clearQuestionExtras() {
+  Game.armed = null;
+  Game.stolenFrom = null;
+  Game.hinted = false;
+  Game.hiddenOpts = [];
+}
+
+/** هل يستطيع الفريق صاحب الدور استعمال هذه البطاقة الآن؟ */
+function canUseCard(kind) {
+  if (!SETTINGS.surprises || Game.phase !== 'playing') return false;
+  const left = Game.cards[Game.turn] && Game.cards[Game.turn][kind];
+  if (!left || !Online.canPick()) return false;
+  const open = Game.activeCell !== null && Game.picked === null && !Game.answerShown;
+  if (kind === 'second') return open && Game.armed === null;
+  if (kind === 'swap') return open && !Game.stolenFrom;
+  if (kind === 'steal') {
+    return Game.activeCell === null && !Game.stealing &&
+           Game.owners.some(o => o === otherTeam(Game.turn));
+  }
+  return false;
+}
+
+const NL = String.fromCharCode(10);
+
+async function useCard(kind) {
+  if (!canUseCard(kind)) return;
+  const info = CARD_INFO[kind];
+  if (!(await uiConfirm(info.icon + ' ' + info.name + NL + NL + info.explain + NL + NL + 'تستعملونها الآن؟'))) return;
+  if (!canUseCard(kind)) return;   // تغيّر شيء أثناء السؤال (انتهى الوقت مثلاً)
+
+  const team = Game.turn;
+  Game.cards[team][kind] -= 1;
+  addLog({ t: team, card: kind });
+  Sound.card();
+
+  if (kind === 'swap') { swapLetter(Game.activeCell); return; }
+
+  if (kind === 'second') {
+    Game.armed = 'second';
+    UI.banner(info.icon + ' ' + teamName(team) + ': فرصة ثانية مفعّلة على هذا السؤال', teamColor(team));
+    UI.refreshQuestionTools();
+  } else if (kind === 'steal') {
+    Game.stealing = true;
+    UI.banner(info.icon + ' ' + teamName(team) + ': اختاروا خلية للخصم لتسرقوها', teamColor(team));
+  }
+  UI.renderStatus();
+  saveLocalMatch();
+  Online.publish();
+}
+
+/** يلغي «سرقة» فُعّلت قبل اختيار الخلية — والبطاقة تعود */
+function cancelSteal() {
+  if (!Game.stealing || !Online.canPick()) return;
+  Game.stealing = false;
+  Game.cards[Game.turn].steal += 1;
+  const last = Game.log[Game.log.length - 1];
+  if (last && last.card === 'steal') Game.log.pop();
+  UI.renderStatus();
+  saveLocalMatch();
+  Online.publish();
+}
+
+function swapLetter(index) {
+  const current = Game.letters[index];
+  const onBoard = new Set(Game.letters);
+  const pool = Object.keys(BANK).filter(l => l !== current);
+  const fresh = pool.filter(l => !onBoard.has(l));
+  const from = fresh.length ? fresh : pool;
+  const pick = from[Math.floor(Math.random() * from.length)];
+  Game.letters[index] = pick;
+  Game.questions[index] = drawQuestion(pick, teamLevel(Game.turn));
+  markSeen(Game.questions[index]);
+  Game.hinted = false;
+  Game.hiddenOpts = [];
+  Game.answerShown = false;
+  Game.deadline = SETTINGS.timer ? Date.now() + SETTINGS.timer * 1000 : 0;
+  UI.renderBoard();
+  UI.renderStatus();
+  UI.openQuestion(index);
+  UI.banner('🔀 تبدّل الحرف: ' + current + ' ← ' + pick, teamColor(Game.turn));
+  startTimer();
+  saveLocalMatch();
+  Online.publish();
+}
+
+/** «فرصة ثانية»: الخطأ يُسجَّل، ويأتي سؤال آخر للحرف نفسه والدور لم يتغيّر */
+function secondChance(why) {
+  const index = Game.activeCell;
+  const old = Game.questions[index];
+  addLog({ t: Game.turn, l: Game.letters[index], q: old ? old.q : '', a: old ? old.a : '',
+           res: why === 'timeout' ? 'timeout' : Game.picked === -1 ? 'skip' : 'wrong',
+           to: null, pts: 0, by: null, second: true });
+  stopTimer();
+  Game.armed = null;
+  Game.hinted = false;
+  Game.hiddenOpts = [];
+  const next = drawQuestion(Game.letters[index], teamLevel(Game.turn), old && old.q);
+  Game.questions[index] = next;
+  markSeen(next);
+  Game.answerShown = false;
+  Game.picked = null;
+  Game.deadline = SETTINGS.timer ? Date.now() + SETTINGS.timer * 1000 : 0;
+  Sound.wrong();
+  UI.openQuestion(index);
+  UI.applyRole();
+  UI.banner('🃏 فرصة ثانية — سؤال جديد للحرف نفسه', teamColor(Game.turn));
+  startTimer();
+  saveLocalMatch();
+  Online.publish();
+}
+
+/* التلميح: في الاختيارات يحذف خيارين خاطئين، وفي «المقدّم يحكم» يصف شكل
+   الإجابة (عدد الكلمات والأحرف) دون أن يكشفها. الإجابة القصيرة جداً لا
+   تلميح لها — وصفها يكاد يكون هي نفسها. */
+function hintAvailable(q) {
+  if (!q) return false;
+  if (SETTINGS.answerMode === 'choices') return Array.isArray(q.options) && q.options.length >= 4;
+  return answerLetters(q.a).length >= 3;
+}
+
+/** حروف الإجابة بلا مسافات ولا تشكيل */
+function answerLetters(a) {
+  return String(a || '').replace(/[ً-ْـ\s]/g, '');
+}
+
+/** نص التلميح في «المقدّم يحكم» — شكل الإجابة لا الإجابة */
+function hintText(q) {
+  const words = String(q.a).trim().split(/\s+/);
+  const n = answerLetters(q.a).length;
+  const shape = words.length === 1 ? 'كلمة واحدة' : words.length === 2 ? 'كلمتان' : words.length + ' كلمات';
+  let s = '💡 الإجابة ' + shape + '، ' + n + ' أحرف';
+  // الحرف الثاني بعد «ال» — فالأول معروف من الخلية
+  const core = normalizeAnswer(words[0]);
+  if (n >= 5 && core.length >= 3) s += '، وثاني حروف كلمتها الأولى «' + core[1] + '»';
+  return s;
+}
+
+function canHint() {
+  if (!SETTINGS.hints || Game.phase !== 'playing' || Game.activeCell === null) return false;
+  if (Game.hinted || Game.picked !== null || Game.answerShown) return false;
+  return Online.canPick() && hintAvailable(Game.questions[Game.activeCell]);
+}
+
+async function useHint() {
+  if (!canHint()) return;
+  const gold = Game.golden.includes(Game.activeCell);
+  const cost = 'الإجابة الصحيحة بعد التلميح بنقطة واحدة بدل نقطتين' +
+    (gold ? '، وتسقط مكافأة الخلية الذهبية (النقاط الأربع والدور الإضافي)' : '') + '.';
+  if (!(await uiConfirm('💡 تلميح' + NL + NL + cost + NL + NL + 'تريدونه؟'))) return;
+  if (!canHint()) return;
+
+  Game.hinted = true;
+  const q = Game.questions[Game.activeCell];
+  if (SETTINGS.answerMode === 'choices') {
+    const wrong = q.options.map((o, i) => i).filter(i => q.options[i] !== q.a);
+    Game.hiddenOpts = shuffle(wrong).slice(0, 2);
+  }
+  Sound.card();
+  UI.showHint();
   Online.publish();
 }
 

@@ -964,3 +964,147 @@ input[aria-invalid="true"] { outline: 2px solid #F87171; outline-offset: 2px; }
   .tabs { gap: 2px; padding: 4px; }
   .tab { padding: 8px 9px; }
 }
+
+/* ============================================================
+   1.2 — أوضاع اللعب والمفاجآت والتلميح والسجل
+   ============================================================ */
+
+/* الرئيسية: وضعان إضافيان، لكلٍّ سطر يشرحه */
+.mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.mode-card {
+  display: grid; gap: 4px; text-align: start; padding: 14px 16px; min-height: 64px;
+  border-radius: 16px; border: 1px solid var(--line); background: var(--panel-solid);
+  color: var(--text); cursor: pointer; font-family: inherit;
+}
+.mode-card b { font-family: 'Cairo', sans-serif; font-size: 15px; color: var(--head); }
+.mode-card span { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.mode-card:hover, .mode-card:focus-visible { border-color: var(--line-strong); outline: none; }
+@media (max-width: 420px) { .mode-grid { grid-template-columns: 1fr; } }
+
+/* الإعدادات */
+.quick-note {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; margin-bottom: 16px; border-radius: 14px;
+  background: rgba(134,239,172,.1); border: 1px solid var(--line-strong); font-size: 14px;
+}
+.quick-note.hidden { display: none; }
+.opt-group-title {
+  margin: 26px 0 10px; font-family: 'Cairo', sans-serif; font-weight: 800; font-size: 14px; color: var(--accent);
+}
+#volumeRow.hidden { display: none; }
+
+/* بطاقة الفريق: الخلايا والنقاط والجولات بتسمياتها */
+.team-score, .team-points { display: inline-grid; justify-items: center; line-height: 1; }
+.team-score small, .team-points small {
+  font-family: 'Almarai', sans-serif; font-weight: 700; font-size: 10.5px; color: var(--muted); margin-bottom: 3px;
+}
+.team-points { font-family: 'Cairo', sans-serif; font-weight: 900; font-size: 20px; color: var(--head); }
+.round-btns { display: flex; gap: 6px; }
+
+/* شريط الدور يومض عند تبدّله */
+.turn-bar.turn-flip { animation: turnFlip .5s ease; }
+@keyframes turnFlip { 0% { transform: scale(.97); filter: brightness(1.35); } 100% { transform: none; filter: none; } }
+
+/* بطاقات صاحب الدور */
+.card-tray {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  margin: 8px 0 2px; font-size: 13px;
+}
+.card-tray.hidden { display: none; }
+.tray-label { font-weight: 800; }
+.tray-chip { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--text); }
+.tray-chip.used { opacity: .45; text-decoration: line-through; }
+.btn-tool {
+  min-height: 44px; padding: 8px 14px; border-radius: 12px; font-size: 13.5px;
+  background: var(--panel-solid); border: 1px solid var(--line-strong); color: var(--head);
+}
+.btn-tool:disabled { opacity: .45; cursor: default; }
+.btn-tool.active { border-color: #F87171; color: #FCA5A5; }
+.btn-tool.hidden { display: none; }
+
+/* حالات الخلية: محددة، ذهبية، قابلة للسرقة */
+.hex.selected { filter: brightness(1.12) drop-shadow(0 0 8px var(--accent)); }
+.hex.golden:not(.owned-a):not(.owned-b):not(.blocked) {
+  background: repeating-linear-gradient(135deg, rgba(250,204,21,.22) 0 6px, transparent 6px 12px), #FDE68A;
+  color: #3B2A00;
+}
+.gold-star {
+  position: absolute; top: 9%; font-size: .42em; line-height: 1; color: #B45309; pointer-events: none;
+}
+.hex.owned-a .gold-star, .hex.owned-b .gold-star { color: rgba(0,0,0,.55); }
+.hex.stealable { animation: stealPulse 1s ease infinite; cursor: crosshair; }
+@keyframes stealPulse { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.45) drop-shadow(0 0 6px #F87171); } }
+.hex.dimmed { opacity: .45; }
+
+/* العدّ التنازلي فوق اللوحة */
+.countdown {
+  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center;
+  background: rgba(5,8,13,.55); border: 0; cursor: pointer;
+  font-family: 'Cairo', sans-serif; font-weight: 900; font-size: clamp(42px, 9vw, 96px); color: var(--head);
+}
+.countdown.hidden { display: none; }
+.countdown.tick { animation: cdTick .5s ease; }
+@keyframes cdTick { 0% { transform: scale(1.35); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+
+/* نافذة السؤال: شريط الوقت والشارات والأدوات */
+.q-timebar { height: 6px; border-radius: 999px; background: var(--lock); overflow: hidden; margin-top: 12px; }
+.q-timebar.hidden { display: none; }
+.q-timebar span { display: block; height: 100%; background: var(--accent); transition: width .25s linear; }
+.q-timebar.urgent span { background: #F87171; }
+.q-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.q-badges:empty { display: none; }
+.q-badge { font-size: 12.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid; }
+.q-badge.gold { color: #FDE68A; border-color: #CA8A04; background: rgba(202,138,4,.15); }
+.q-badge.steal { color: #FCA5A5; border-color: #DC2626; background: rgba(220,38,38,.12); }
+.q-badge.second { color: var(--accent); border-color: var(--line-strong); background: rgba(134,239,172,.1); }
+.q-hint-text {
+  margin-top: 10px; padding: 10px 14px; border-radius: 12px; font-size: 15px;
+  background: rgba(250,204,21,.1); border: 1px dashed #CA8A04; color: #FDE68A;
+}
+.q-hint-text.hidden { display: none; }
+.q-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.q-tools.hidden { display: none; }
+.btn-choice.struck { opacity: .3; text-decoration: line-through; }
+
+/* سجل المباراة: درج أسفل الشاشة، واللوحة والدور ظاهران فوقه */
+.log-drawer {
+  position: fixed; inset-inline: 0; bottom: 0; z-index: 120; max-height: 46vh;
+  display: flex; flex-direction: column;
+  background: var(--bg1); border-top: 1px solid var(--line-strong);
+  border-radius: 18px 18px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.4);
+  transform: translateY(105%); transition: transform .25s ease; visibility: hidden;
+}
+.log-drawer.open { transform: none; visibility: visible; }
+.log-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.log-head b { white-space: nowrap; font-family: 'Cairo', sans-serif; }
+.log-head .btn-text { min-height: 44px; flex: 0 0 auto; width: auto; }
+.log-list { list-style: none; margin: 0; padding: 8px 14px 16px; overflow-y: auto; display: grid; gap: 8px; }
+.log-list li { padding: 8px 12px; border-radius: 10px; background: rgba(8,11,18,.5); font-size: 13.5px; }
+.log-list .log-ok { border-inline-start: 3px solid #4ADE80; }
+.log-list .log-no { border-inline-start: 3px solid #F87171; }
+.log-list .log-card { border-inline-start: 3px solid #FACC15; color: var(--muted); }
+.log-list .log-empty { color: var(--muted); text-align: center; }
+.log-top { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; }
+.log-q { margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+.log-q b { color: var(--text); }
+
+/* ملخّص الجولة وشاشة النهاية */
+.round-summary, .end-log { margin: 10px 0; text-align: start; }
+.round-summary summary, .end-log summary {
+  cursor: pointer; min-height: 44px; display: flex; align-items: center; justify-content: center;
+  font-size: 13.5px; color: var(--muted);
+}
+.round-summary .log-list { max-height: 34vh; padding-inline: 0; }
+.end-log .log-list { max-height: 50vh; padding-inline: 0; }
+.end-points { margin-top: 6px; font-size: 14px; color: var(--muted); text-align: center; }
+.end-note { margin-top: 10px; font-size: 12.5px; color: var(--muted); text-align: center; }
+.end-note.hidden { display: none; }
+
+/* التدريب الفردي */
+.practice-filters { display: grid; gap: 8px; margin-bottom: 16px; }
+.practice-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.practice-score { font-size: 14px; color: var(--muted); }
+.practice-card .q-hint { margin-top: 16px; }

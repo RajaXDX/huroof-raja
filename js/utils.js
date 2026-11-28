@@ -7,6 +7,10 @@
 const Sound = (function () {
   let ctx = null;
   let enabled = true;
+  // شدّة الصوت: منخفض لجلسة هادئة، ومرتفع للتلفاز في غرفة مزدحمة.
+  // مضاعِف لكل النغمات لا قيم مختلفة — فلا تصير نغمة أعلى من أخرى.
+  let volume = 1;
+  const VOLUMES = { low: 0.45, mid: 1, high: 1.7 };
 
   function getCtx() {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -23,7 +27,7 @@ const Sound = (function () {
       osc.type = type || 'sine';
       osc.frequency.setValueAtTime(freq, c.currentTime + start);
       gain.gain.setValueAtTime(0, c.currentTime + start);
-      gain.gain.linearRampToValueAtTime(gainVal || 0.15, c.currentTime + start + 0.01);
+      gain.gain.linearRampToValueAtTime(Math.min(0.4, (gainVal || 0.15) * volume), c.currentTime + start + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + start + dur);
       osc.connect(gain);
       gain.connect(c.destination);
@@ -37,12 +41,17 @@ const Sound = (function () {
   return {
     setEnabled(v) { enabled = v; },
     isEnabled() { return enabled; },
+    setVolume(level) { volume = VOLUMES[level] || 1; },
     click()   { tone(520, 0, 0.08, 'triangle', 0.12); },
     select()  { tone(440, 0, 0.06, 'square', 0.06); },
     open()    { tone(420, 0, 0.09, 'sine', 0.1); tone(620, 0.07, 0.12, 'sine', 0.1); },
     correct() { tone(659, 0, 0.1, 'triangle', 0.14); tone(880, 0.09, 0.2, 'triangle', 0.14); },
     wrong()   { tone(220, 0, 0.16, 'sawtooth', 0.09); tone(165, 0.14, 0.24, 'sawtooth', 0.09); },
     tick()    { tone(880, 0, 0.04, 'square', 0.04); },
+    // تبديل الدور: نقرتان خفيفتان لا تُفزعان
+    turn()    { tone(500, 0, 0.05, 'sine', 0.06); tone(600, 0.06, 0.06, 'sine', 0.06); },
+    // بطاقة أو تلميح: رنّة قصيرة صاعدة
+    card()    { tone(700, 0, 0.07, 'triangle', 0.1); tone(1050, 0.07, 0.12, 'triangle', 0.1); },
     win()     { tone(523, 0, 0.12, 'triangle', 0.14); tone(659, 0.1, 0.12, 'triangle', 0.14);
                 tone(784, 0.2, 0.12, 'triangle', 0.14); tone(1047, 0.3, 0.3, 'triangle', 0.16); },
     start()   { tone(392, 0, 0.1, 'triangle', 0.12); tone(494, 0.1, 0.1, 'triangle', 0.12);
