@@ -35,6 +35,28 @@ struct LetterHex: View {
     }
 }
 
+/* زرّ مضغوط: أزرار الساعة الافتراضية بارتفاع ~50 نقطة، فلا يظهر من
+   الاختيارات الأربعة إلا اثنان، ونصّها رمادي باهت. هنا 34 نقطة ونص أبيض. */
+struct ChipStyle: ButtonStyle {
+    var fill: Color
+    var text: Color = .white
+    var bold = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.footnote.weight(bold ? .bold : .semibold))
+            .foregroundColor(text)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(fill.opacity(configuration.isPressed ? 0.7 : 1)))
+    }
+}
+
+private let chipGray = Color(white: 0.2)
+
 struct ContentView: View {
     @EnvironmentObject var game: WatchGame
 
@@ -63,30 +85,22 @@ struct MenuView: View {
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
 
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                Button("ابدأ — \(game.level.title)") { game.start() }
+                    .buttonStyle(ChipStyle(fill: accent, text: .black, bold: true))
+
+                Text("المستوى")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
                     ForEach(Level.allCases) { lvl in
-                        Button {
-                            game.level = lvl
-                        } label: {
-                            Text(lvl.title)
-                                .font(.footnote.weight(game.level == lvl ? .bold : .regular))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .tint(game.level == lvl ? accent : .gray)
-                        .accessibilityAddTraits(game.level == lvl ? .isSelected : [])
+                        let on = game.level == lvl
+                        Button(lvl.title) { game.level = lvl }
+                            .buttonStyle(ChipStyle(fill: on ? accent.opacity(0.25) : chipGray,
+                                                   text: on ? accent : .white, bold: on))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? accent : .clear, lineWidth: 1.5))
+                            .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
-
-                Button {
-                    game.start()
-                } label: {
-                    Text("ابدأ")
-                        .font(.headline)
-                        .foregroundColor(.black)
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(accent)
-                .buttonStyle(.borderedProminent)
 
                 let best = game.best(for: game.level)
                 if best > 0 {
@@ -117,9 +131,9 @@ struct QuestionView: View {
         if let q = game.current {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 5) {
                         HStack {
-                            LetterHex(letter: q.letter, size: 26)
+                            LetterHex(letter: q.letter, size: 22)
                             Spacer()
                             Text("\(game.index + 1)/\(WatchGame.roundSize)")
                                 .font(.caption2.monospacedDigit())
@@ -142,17 +156,13 @@ struct QuestionView: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         ForEach(Array(q.options.enumerated()), id: \.offset) { i, opt in
-                            Button {
+                            Button(opt) {
                                 game.choose(i)
                                 withAnimation { proxy.scrollTo("feedback", anchor: .bottom) }
-                            } label: {
-                                Text(opt)
-                                    .font(.footnote.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .multilineTextAlignment(.center)
                             }
-                            .tint(tint(for: i, q: q))
+                            .buttonStyle(ChipStyle(fill: tint(for: i, q: q)))
                             .disabled(game.picked != nil)
+                            .opacity(game.picked != nil && tint(for: i, q: q) == chipGray ? 0.5 : 1)
                         }
 
                         if let p = game.picked {
@@ -161,17 +171,11 @@ struct QuestionView: View {
                                 .font(.footnote.weight(.bold))
                                 .foregroundColor(correct ? rightGreen : wrongRed)
                                 .multilineTextAlignment(.center)
-                            Button {
+                            Button(game.isLast ? "النتيجة" : "التالي") {
                                 game.next()
                                 proxy.scrollTo("top", anchor: .top)
-                            } label: {
-                                Text(game.isLast ? "النتيجة" : "التالي")
-                                    .font(.headline)
-                                    .foregroundColor(.black)
-                                    .frame(maxWidth: .infinity)
                             }
-                            .tint(accent)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(ChipStyle(fill: accent, text: .black, bold: true))
                             .id("feedback")
                         }
 
@@ -191,10 +195,10 @@ struct QuestionView: View {
 
     /// لون الزر بعد الإجابة: الصحيحة خضراء، والمضغوطة الخاطئة حمراء
     private func tint(for i: Int, q: WatchQuestion) -> Color {
-        guard let p = game.picked else { return .gray }
+        guard let p = game.picked else { return chipGray }
         if q.options[i] == q.answer { return rightGreen }
         if i == p { return wrongRed }
-        return .gray
+        return chipGray
     }
 }
 
@@ -219,17 +223,10 @@ struct ResultView: View {
                 Text("أفضل «\(game.level.title)»: \(game.best(for: game.level))")
                     .font(.caption2)
                     .foregroundColor(.secondary)
-                Button {
-                    game.start()
-                } label: {
-                    Text("مرة ثانية")
-                        .font(.headline)
-                        .foregroundColor(.black)
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(accent)
-                .buttonStyle(.borderedProminent)
+                Button("مرة ثانية") { game.start() }
+                    .buttonStyle(ChipStyle(fill: accent, text: .black, bold: true))
                 Button("القائمة") { game.backToMenu() }
+                    .buttonStyle(ChipStyle(fill: chipGray))
             }
             .padding(.horizontal, 4)
         }
