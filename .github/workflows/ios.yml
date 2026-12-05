@@ -15,6 +15,7 @@
 #   APPSTORE_KEY_ID            المعرّف نفسه
 #   APPSTORE_PRIVATE_KEY       محتوى ملف .p8 كاملاً
 #   TEAM_ID                    من developer.apple.com → Membership
+#   WATCH_PROFILE_BASE64       ملف تزويد تطبيق الساعة (com.rajaxdx.huroof.watchkitapp)
 #
 # التفاصيل خطوة بخطوة في APPSTORE.md
 # ==========================================================================
@@ -68,6 +69,14 @@ jobs:
       - name: مزامنة Capacitor مع مشروع iOS
         run: npx cap sync ios
 
+      # تطبيق الساعة «تحدّي الساعة» يُضاف للمشروع هنا: صاحب المشروع على
+      # ويندوز بلا Xcode، فالسكربت يعدّل project.pbxproj على الماك نفسه.
+      # آمن للتكرار — إن كان الهدف موجوداً لا يغيّر شيئاً.
+      - name: إضافة تطبيق الساعة إلى المشروع
+        run: |
+          ruby -e "require 'xcodeproj'" 2>/dev/null || sudo gem install xcodeproj --no-document
+          ruby tools/add-watch-target.rb
+
       # ------------------------------------------------------------------
       # بلا أسرار نبني بلا توقيع: يثبت أن الكود يُترجم ويكتشف الأعطال مبكراً
       # دون الحاجة إلى حساب مطوّر. هذا ما يعمل قبل أن تدفع الـ99 دولاراً.
@@ -80,7 +89,6 @@ jobs:
             -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
-            -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -95,6 +103,7 @@ jobs:
           CERT_B64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
           PROFILE_B64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+          WATCH_PROFILE_B64: ${{ secrets.WATCH_PROFILE_BASE64 }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
           CERT_PATH=$RUNNER_TEMP/cert.p12
@@ -137,16 +146,31 @@ jobs:
           echo "PROFILE_NAME=$NAME" >> $GITHUB_ENV
           echo "ملف التزويد: $NAME ($UUID)"
 
+          # ملف تزويد تطبيق الساعة — بالطريقة نفسها
+          WPATH=$RUNNER_TEMP/watch.mobileprovision
+          printf %s "$WATCH_PROFILE_B64" | base64 --decode > $WPATH
+          security cms -D -i $WPATH > $RUNNER_TEMP/watch.plist
+          WUUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' $RUNNER_TEMP/watch.plist)
+          WNAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' $RUNNER_TEMP/watch.plist)
+          for d in ~/Library/MobileDevice/Provisioning\ Profiles \
+                   ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles; do
+            cp $WPATH "$d/$WUUID.mobileprovision"
+          done
+          echo "WATCH_PROFILE_NAME=$WNAME" >> $GITHUB_ENV
+          echo "ملف تزويد الساعة: $WNAME ($WUUID)"
+
           # اسم الملف مكتوب في إعدادات هدف App داخل مشروع Xcode،
           # فلا يمكن تمريره على سطر الأوامر (يطال أهداف Pods فتفشل).
           # نتأكد أن المنزَّل هو المتوقَّع بدل أن نكتشفه في فشل توقيع.
-          EXPECTED=$(grep -m1 PROVISIONING_PROFILE_SPECIFIER ios/App/App.xcodeproj/project.pbxproj | sed -e "s/.*= //" -e "s/;//" -e "s/\"//g")
-          if [ "$NAME" != "$EXPECTED" ]; then
-            echo "اسم ملف التزويد ($NAME) لا يطابق ما في مشروع Xcode ($EXPECTED)"
-            echo "غيّر PROVISIONING_PROFILE_SPECIFIER في project.pbxproj أو أعد إنشاء الملف بالاسم نفسه."
-            exit 1
-          fi
-          echo "الاسم يطابق مشروع Xcode"
+          # الاسمان (الآيفون والساعة) يجب أن يكونا مكتوبين في المشروع
+          for N in "$NAME" "$WNAME"; do
+            if ! grep -q "PROVISIONING_PROFILE_SPECIFIER = \"$N\";" ios/App/App.xcodeproj/project.pbxproj; then
+              echo "اسم ملف التزويد ($N) غير موجود في مشروع Xcode"
+              echo "غيّر PROVISIONING_PROFILE_SPECIFIER في project.pbxproj أو add-watch-target.rb."
+              exit 1
+            fi
+          done
+          echo "الاسمان يطابقان مشروع Xcode"
 
       - name: أرشفة التطبيق
         if: ${{ inputs.upload }}
@@ -164,7 +188,6 @@ jobs:
             -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
-            -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -archivePath $RUNNER_TEMP/App.xcarchive \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
@@ -186,6 +209,7 @@ jobs:
             <key>provisioningProfiles</key>
             <dict>
               <key>com.rajaxdx.huroof</key><string>$PROFILE_NAME</string>
+              <key>com.rajaxdx.huroof.watchkitapp</key><string>$WATCH_PROFILE_NAME</string>
             </dict>
           </dict>
           </plist>
@@ -214,4 +238,14 @@ jobs:
         with:
           name: ipa
           path: ${{ runner.temp }}/export/*.ipa
+          retention-days: 14
+
+      # المشروع بعد إضافة الساعة — يُنزَّل ويُحفظ في المستودع، فيظهر الهدف
+      # لمن يفتح المشروع في Xcode بدل أن يُضاف عند كل بناء
+      - name: حفظ مشروع Xcode بعد إضافة الساعة
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodeproj
+          path: ios/App/App.xcodeproj/project.pbxproj
           retention-days: 14
