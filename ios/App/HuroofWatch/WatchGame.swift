@@ -114,4 +114,33 @@ final class WatchGame: ObservableObject {
     func backToMenu() {
         phase = .menu
     }
+
+    // ------------------------------------------------- لقطات المتجر
+
+    /* سير «لقطات الساعة» يشغّل التطبيق على المحاكي بالوسيط `-shot` ليفتح
+       على الشاشة المطلوبة: menu | question | answered | result. لا أثر له
+       في الاستعمال العادي — الوسيط لا يُمرَّر إلا من سطر الأوامر. */
+    func applyScreenshotMode() {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-shot"), i + 1 < args.count else { return }
+        let mode = args[i + 1]
+        if mode == "menu" { return }
+        level = .medium
+        start()
+        // سؤال واضح الطول للّقطة: الأقصر أولاً حتى تظهر الاختيارات الأربعة
+        questions.sort { $0.text.count < $1.text.count }
+        deadline = Date().addingTimeInterval(14)
+        if mode == "answered", let q = current, let i = q.options.firstIndex(of: q.answer) {
+            choose(i)
+        }
+        if mode == "result" {
+            for n in 0..<WatchGame.roundSize {
+                if let q = current {
+                    let right = q.options.firstIndex(of: q.answer) ?? 0
+                    choose(n == 3 || n == 7 ? (right + 1) % q.options.count : right)
+                }
+                next()
+            }
+        }
+    }
 }

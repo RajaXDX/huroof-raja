@@ -1,0 +1,76 @@
+# ==========================================================================
+# لقطات تطبيق الساعة «تحدّي الساعة»
+# --------------------------------------------------------------------------
+# صاحب المشروع على ويندوز بلا محاكي ساعة. هذا السير يبني تطبيق الساعة
+# للمحاكي على جهاز ماك، ويشغّله على كل شاشة (بالوسيط -shot) ويلتقطها.
+# اللقطات للمراجعة بالعين، وللمتجر: آبل تشترط لقطات ساعة لأي تطبيق فيه
+# تطبيق ساعة. مقاس Series 46mm = 416×496، وهو من المقاسات التي تقبلها.
+# ==========================================================================
+
+name: Watch screenshots
+
+on:
+  workflow_dispatch:
+  # سير جديد لا يُشغَّل يدوياً إلا من الفرع الرئيسي — فيعمل أيضاً عند الدفع لفرع الساعة
+  push:
+    branches: [watch-1.2]
+    paths: ["ios/App/HuroofWatch/**", "tools/add-watch-target.rb", ".github/workflows/watch-shots.yml"]
+
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: اختيار أحدث Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+
+      - name: إضافة تطبيق الساعة إلى المشروع
+        run: |
+          ruby -e "require 'xcodeproj'" 2>/dev/null || sudo gem install xcodeproj --no-document
+          ruby tools/add-watch-target.rb
+
+      - name: بناء تطبيق الساعة للمحاكي
+        run: |
+          cd ios/App
+          xcodebuild -project App.xcodeproj -target HuroofWatch \
+            -configuration Debug -sdk watchsimulator \
+            CODE_SIGNING_ALLOWED=NO build | tail -5
+          ls build/Debug-watchsimulator
+
+      - name: تشغيل المحاكي والتقاط الشاشات
+        run: |
+          set -e
+          echo "أجهزة الساعة المتاحة:"
+          xcrun simctl list devicetypes | grep -i "watch" || true
+          # أكبر ساعة 46mm متاحة (Series)، وإلا أي ساعة
+          TYPE=$(xcrun simctl list devicetypes | grep -i "Apple Watch Series" | grep "46mm" | tail -1 | sed -E 's/.*\((com\.apple[^)]*)\).*/\1/')
+          [ -z "$TYPE" ] && TYPE=$(xcrun simctl list devicetypes | grep -i "Apple Watch" | tail -1 | sed -E 's/.*\((com\.apple[^)]*)\).*/\1/')
+          RUNTIME=$(xcrun simctl list runtimes | grep -i watchOS | tail -1 | sed -E 's/.* - (com\.apple[^ ]*).*/\1/')
+          echo "الجهاز: $TYPE — النظام: $RUNTIME"
+          DEV=$(xcrun simctl create shotwatch "$TYPE" "$RUNTIME")
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl status_bar "$DEV" override --time "9:41" || true
+          xcrun simctl install "$DEV" ios/App/build/Debug-watchsimulator/HuroofWatch.app
+          mkdir -p shots
+          for mode in menu question answered result; do
+            xcrun simctl terminate "$DEV" com.rajaxdx.huroof.watchkitapp 2>/dev/null || true
+            xcrun simctl launch "$DEV" com.rajaxdx.huroof.watchkitapp -shot $mode
+            sleep 6
+            xcrun simctl io "$DEV" screenshot "shots/watch-$mode.png"
+            echo "التُقطت $mode"
+          done
+          sips -g pixelWidth -g pixelHeight shots/*.png
+
+      - name: حفظ اللقطات
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-shots
+          path: shots/*.png
+          retention-days: 14

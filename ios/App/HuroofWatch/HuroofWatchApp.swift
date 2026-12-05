@@ -12,6 +12,7 @@ struct HuroofWatchApp: App {
             ContentView()
                 .environmentObject(game)
                 .environment(\.layoutDirection, .rightToLeft)
+                .onAppear { game.applyScreenshotMode() }
         }
     }
 }
