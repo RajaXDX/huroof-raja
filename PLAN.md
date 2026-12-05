@@ -558,6 +558,28 @@
   **باقٍ:** تجربة الأونلاين بالمفاجآت والتلميح على جهازين حقيقيين، ضمن تجربة
   الجوالين قبل إرسال 1.1.
 
+- [ ] **الإصدار 1.2 — «تحدّي الساعة» على Apple Watch** (فرع `watch-1.2`)، 2026-12-05.
+  1.1 **نُشرت في المتجر** (`READY_FOR_SALE`، البناء 12) قبل هذا.
+  - تطبيق ساعة SwiftUI (watchOS 10+) في `ios/App/HuroofWatch/`، مضمَّن في تطبيق
+    الآيفون (`App.app/Watch/HuroofWatch.app`). وضع فردي لا يوجد إلا على الساعة:
+    جولة من عشرة أسئلة، عشرون ثانية لكل سؤال، أربعة اختيارات، واهتزاز للصح
+    والخطأ، وأفضل نتيجة لكل مستوى. بلا لوحة ولا خلايا.
+  - **الأسئلة من `data/questions.json` نفسه** (مرجع في المشروع لا نسخة).
+    الخيارات تُبنى كـ`buildOptions` في game.js، والتوحيد كـ`normalizeAnswer`.
+  - **الهدف يُضاف على الماك** بـ`tools/add-watch-target.rb` (مكتبة xcodeproj)
+    في سيرَي `ios.yml` و`watch-shots.yml` — لا Xcode على ويندوز. آمن للتكرار.
+  - **التوقيع:** معرّف `com.rajaxdx.huroof.watchkitapp` وملف `Huroof Watch App
+    Store` أُنشئا بالـAPI، والملف سرّ `WATCH_PROFILE_BASE64`. سير البناء يركّبه
+    ويطابق الاسمين في المشروع ويربطهما في `ExportOptions`.
+  - ⚠️ `-sdk iphoneos` حُذف من البناء والأرشفة: كان يفرض SDK الآيفون على هدف
+    الساعة. الوجهة `generic/platform=iOS` تكفي.
+  - **لقطات الساعة** (416×496، مقاس مقبول في المتجر) يصنعها `watch-shots.yml` على
+    المحاكي بالوسيط `-shot menu|question|answered|result`، ومحفوظة في
+    `screenshots/watch/`. آبل تشترط لقطات ساعة لأي تطبيق فيه ساعة.
+  - `MARKETING_VERSION = 1.2`. البناء **14** رُفع بنجاح للتجربة في TestFlight.
+  **باقٍ:** تجربته على ساعة حقيقية، ثم إنشاء نسخة 1.2 في App Store Connect
+  ورفع لقطات الساعة وإرسالها للمراجعة، ودمج الفرع في `main`.
+
 - [ ] **ما بقي من مسار App Store**:
   1. اشترك في Apple Developer Program (99 دولاراً سنوياً)
   2. أنشئ التطبيق في App Store Connect بمعرّف `com.rajaxdx.huroof`
